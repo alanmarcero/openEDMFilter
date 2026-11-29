@@ -76,10 +76,10 @@ def useful_tag_message(raw, tag):
     return text
 
 
-def read_tag_message(tag, root):
+def read_tag_message(tag, ref, root):
     try:
         raw = subprocess.check_output(
-            ["git", "for-each-ref", f"refs/tags/{tag}", "--format=%(contents)"],
+            ["git", "for-each-ref", ref, "--format=%(contents)"],
             cwd=root,
             text=True,
             stderr=subprocess.DEVNULL,
@@ -99,13 +99,13 @@ def release_body(notes, repo, tag):
     return text if text.endswith("\n") else text + "\n"
 
 
-def notes_for(tag, root, changelog_path=None):
+def notes_for(tag, ref, root, changelog_path=None):
     path = Path(changelog_path) if changelog_path else find_changelog(root)
     if path is not None and path.is_file():
         section = changelog_section(path.read_text(encoding="utf-8"), tag)
         if section:
             return section, "changelog"
-    message = read_tag_message(tag, root)
+    message = read_tag_message(tag, ref, root)
     if message:
         return message, "tag"
     return "", "none"
@@ -120,8 +120,20 @@ def main(argv):
     parser.add_argument("--changelog", help="Changelog file. Defaults to the usual locations.")
     args = parser.parse_args(argv)
 
+    if re.fullmatch(r"v\d+\.\d+\.\d+", args.tag) is None:
+        raise SystemExit(f"unsupported release tag: {args.tag}")
     root = Path(args.root)
-    notes, source = notes_for(args.tag, root, args.changelog)
+    ref = f"refs/tags/{args.tag}"
+    try:
+        subprocess.check_output(
+            ["git", "rev-parse", "--verify", "--end-of-options", ref],
+            cwd=root,
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+    except subprocess.CalledProcessError:
+        raise SystemExit(f"{args.tag} is not a release tag in this repository")
+    notes, source = notes_for(args.tag, ref, root, args.changelog)
     if source == "changelog":
         print(f"Release notes: {args.tag} section from the changelog", file=sys.stderr)
     elif source == "tag":
