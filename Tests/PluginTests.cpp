@@ -68,6 +68,7 @@ TEST_CASE("Loading a legacy state resets new slots and keeps the original sweep 
     OpenEdmFilterProcessor processor;
     set(processor, "sweep_slot", 3.0f);
     set(processor, "sweep_d_cut_start", 999.0f);
+    processor.midiCc.assignCc("sweep_cut_start", 0);
     juce::XmlElement legacy("openEDMFilter");
     auto* cutoff = legacy.createNewChildElement("PARAM");
     cutoff->setAttribute("id", "sweep_cut_start");
@@ -75,6 +76,7 @@ TEST_CASE("Loading a legacy state resets new slots and keeps the original sweep 
     juce::MemoryBlock saved;
     juce::AudioProcessor::copyXmlToBinary(legacy, saved);
     processor.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    CHECK(processor.midiCc.assignment("sweep_cut_start") == -1);
     REQUIRE_THAT(processor.currentSweepSettings().cutoffStartHz, WithinAbs(345.0f, 0.01f));
     set(processor, "sweep_slot", 3.0f);
     REQUIRE_THAT(processor.currentSweepSettings().cutoffStartHz, WithinAbs(80.0f, 0.01f));
@@ -781,6 +783,49 @@ TEST_CASE("MIDI event offsets match split-block processing and note release rese
     REQUIRE_THAT(split.displayCutoffs[0].load(), WithinAbs(1000, 0.1));
 }
 
+TEST_CASE("Parameter CC and MIDI modulation share the same event without changing host values", "[plugin][midi]") {
+    OpenEdmFilterProcessor whole, split;
+    for (auto* processor : { &whole, &split }) {
+        processor->prepareToPlay(48000, 4800);
+        set(*processor, "a_cutoff", 1000);
+        set(*processor, "a_midi_source", 3);
+        set(*processor, "a_midi_depth", 1.0f / 6.0f);
+        set(*processor, "a_midi_cc", 74);
+        processor->midiCc.assignCc("input_gain", 74);
+    }
+
+    juce::AudioBuffer<float> block(2, 4800), first(2, 2400), second(2, 2400);
+    for (int i = 0; i < 4800; ++i) {
+        const float value = 0.02f * std::sin(static_cast<float>(i) * 0.2f);
+        for (int channel = 0; channel < 2; ++channel) {
+            block.setSample(channel, i, value);
+            (i < 2400 ? first : second).setSample(channel, i % 2400, value);
+        }
+    }
+    juce::MidiBuffer events;
+    const auto cc = juce::MidiMessage::controllerEvent(3, 74, 127);
+    events.addEvent(cc, 2400);
+    whole.processBlock(block, events);
+    split.processBlock(first, events);
+    events.addEvent(cc, 0);
+    split.processBlock(second, events);
+    for (int i = 0; i < 4800; ++i)
+        REQUIRE_THAT(block.getSample(0, i), WithinAbs((i < 2400 ? first : second).getSample(0, i % 2400), 1e-6));
+    CHECK_THAT(whole.displayCutoffs[0].load(), WithinAbs(2000.0f, 2.0f));
+    CHECK_THAT(whole.parameters.getRawParameterValue("input_gain")->load(), WithinAbs(0.0f, 1e-6));
+    CHECK(whole.midiCc.valueFor("input_gain") > 0.0f);
+    set(whole, "input_gain", -6.0f);
+    CHECK_THAT(whole.midiCc.valueFor("input_gain"), WithinAbs(-6.0f, 1e-5));
+
+    whole.setCurrentProgram(1);
+    juce::MemoryBlock state;
+    whole.getStateInformation(state);
+    OpenEdmFilterProcessor restored;
+    restored.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+    CHECK(restored.midiCc.assignment("input_gain") == 74);
+    CHECK_THAT(restored.midiCc.valueFor("input_gain"), WithinAbs(restored.parameters.getRawParameterValue("input_gain")->load(), 1e-6));
+}
+
 TEST_CASE("Old sessions reset new modulation controls to neutral defaults", "[approved][plugin]") {
     OpenEdmFilterProcessor processor;
     set(processor, "routing", 1);
@@ -1146,6 +1191,13 @@ TEST_CASE("AUTO SWEEP replaces the sweep BYPASS and engaged bypass draws as off"
     CHECK(processor.currentSweepSettings().enabled);
     CHECK(autoSweep->getToggleState());
     CHECK_THAT(bars->getAlpha(), WithinAbs(1.0f, 1e-6f));
+    processor.midiCc.assignCc("sweep_on", 12);
+    REQUIRE(processor.midiCc.applyCc(12, 0));
+    dynamic_cast<openedm::ui::SweepPanel&>(*panel).refresh();
+    CHECK_FALSE(autoSweep->getToggleState());
+    autoSweep->onClick();
+    CHECK(processor.currentSweepSettings().enabled);
+    CHECK(processor.midiCc.assignment("sweep_on") == 12);
     autoSweep->onClick();
     CHECK_THAT(processor.parameters.getRawParameterValue("sweep_on")->load(), WithinAbs(0.0f, 1e-6f));
     CHECK_FALSE(autoSweep->getToggleState());

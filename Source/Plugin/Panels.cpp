@@ -64,7 +64,7 @@ double ResponseView::displayCutoff(int band) const {
     if (core::AutoSweep::appliesToBand(sweep, band)) {
         return core::AutoSweep::valueAt(sweep, band, processor_.displaySweepPhase.load()).cutoffHz;
     }
-    return processor_.parameters.getRawParameterValue(params::bandId(band, params::kCutoff))->load();
+    return processor_.midiCc.valueFor(params::bandId(band, params::kCutoff));
 }
 
 float ResponseView::displayResonance(int band) const {
@@ -76,16 +76,24 @@ float ResponseView::displayResonance(int band) const {
         }
         return core::AutoSweep::valueAt(sweep, band, processor_.displaySweepPhase.load()).resonance;
     }
-    return processor_.parameters.getRawParameterValue(params::bandId(band, params::kResonance))->load();
+    return processor_.midiCc.valueFor(params::bandId(band, params::kResonance));
 }
 
 void ResponseView::mouseDown(const juce::MouseEvent& event) {
-    if (processor_.parameters.getRawParameterValue(params::kMasterBypass)->load() > 0.5f)
+    if (event.mods.isPopupMenu()) {
+        const int band = std::abs(event.position.x - xForHz(displayCutoff(0)))
+                       <= std::abs(event.position.x - xForHz(displayCutoff(1))) ? 0 : 1;
+        showParamLockMenu(*this, processor_.parameters,
+                          { params::bandId(band, params::kCutoff), params::bandId(band, params::kResonance) },
+                          band == 0 ? "Filter A cutoff and resonance" : "Filter B cutoff and resonance");
+        return;
+    }
+    if (processor_.midiCc.valueFor(params::kMasterBypass) > 0.5f)
         return;
     // Auto Sweep overrides a swept band's cutoff and resonance, so a click moves only a band it leaves free.
     const auto sweep = processor_.currentSweepSettings();
     const auto isBypassed = [&](int band) {
-        return processor_.parameters.getRawParameterValue(params::bandId(band, params::kBypass))->load() > 0.5f;
+        return processor_.midiCc.valueFor(params::bandId(band, params::kBypass)) > 0.5f;
     };
     const auto isFree = [&](int band) { return !core::AutoSweep::appliesToBand(sweep, band); };
     if (!isFree(0) && !isFree(1))
@@ -179,9 +187,8 @@ void ResponseView::paint(juce::Graphics& g) {
         return juce::jmap(juce::jlimit(kMinDb, kMaxDb, db), kMaxDb, kMinDb, plot.getY(), plot.getBottom());
     };
 
-    const auto& state = processor_.parameters;
     const auto value = [&](size_t band, const char* suffix) {
-        return state.getRawParameterValue(params::bandId(static_cast<int>(band), suffix))->load();
+        return processor_.midiCc.valueFor(params::bandId(static_cast<int>(band), suffix));
     };
     const auto shapeFor = [&](size_t band) {
         return core::FilterShape{ value(band, params::kBypass) < 0.5f,
@@ -199,8 +206,8 @@ void ResponseView::paint(juce::Graphics& g) {
     const auto bandMagnitude = [&](size_t band, double hz) {
         return core::MultiModeFilter::magnitudeAt(shapes[band], displayCutoffs[band], hz, filterRate);
     };
-    const bool parallel = state.getRawParameterValue("routing")->load() > 0.5f;
-    const double blend = state.getRawParameterValue("parallel_blend")->load();
+    const bool parallel = processor_.midiCc.valueFor("routing") > 0.5f;
+    const double blend = processor_.midiCc.valueFor("parallel_blend");
     const auto combinedMagnitude = [&](double hz) {
         const auto a = core::MultiModeFilter::responseAt(shapes[0], displayCutoffs[0], hz, filterRate);
         const auto b = core::MultiModeFilter::responseAt(shapes[1], displayCutoffs[1], hz, filterRate);
@@ -486,6 +493,7 @@ void SweepSlopeEditor::endDrag() {
 }
 
 void SweepSlopeEditor::mouseDoubleClick(const juce::MouseEvent& event) {
+    if (event.mods.isPopupMenu()) return;
     const auto settings = processor_.currentSweepSettings();
     const float distCut = event.position.getDistanceFrom(handlePosition(Handle::CutoffSlope, settings));
     const float distRes = event.position.getDistanceFrom(handlePosition(Handle::ResSlope, settings));
@@ -673,9 +681,13 @@ SweepPanel::SweepPanel(OpenEdmFilterProcessor& processor)
     enabled_.setColour(juce::TextButton::buttonOnColourId, theme::kAccentA);
     enabled_.onClick = [this] {
         const bool isRunning = enabled_.getToggleState();
+        processor_.midiCc.clearOverride(params::kSweepEnabled);
+        if (!isRunning)
+            processor_.midiCc.clearOverride(params::kSweepBypass);
         sweepOn_.setValueAsCompleteGesture(isRunning ? 0.0f : 1.0f);
         if (!isRunning)
             sweepBypass_.setValueAsCompleteGesture(0.0f);
+        refresh();
     };
     for (size_t i = 0; i < slotButtons_.size(); ++i) {
         auto& button = slotButtons_[i];
@@ -683,7 +695,11 @@ SweepPanel::SweepPanel(OpenEdmFilterProcessor& processor)
         button.setTitle("Sweep slot " + juce::String::charToString(static_cast<juce::juce_wchar>('A' + i)));
         button.setColour(juce::TextButton::buttonOnColourId, theme::kAccentA);
         button.setTooltip("Auto Mode: select and edit this sweep slot. Automate Auto Mode in your DAW.");
-        button.onClick = [this, i] { slotWatcher_.setValueAsCompleteGesture(static_cast<float>(i)); };
+        button.onClick = [this, i] {
+            processor_.midiCc.clearOverride(params::kSweepSlot);
+            slotWatcher_.setValueAsCompleteGesture(static_cast<float>(i));
+            selectSlot(static_cast<int>(i));
+        };
         addAndMakeVisible(button);
     }
     barsLabel_.setFont(juce::FontOptions(12.5f, juce::Font::bold));
@@ -752,9 +768,17 @@ void SweepPanel::paintOverChildren(juce::Graphics& g) {
     }
 }
 
+void SweepPanel::refreshMidiCc() {
+    selectSlot(processor_.currentSweepSlot());
+}
+
 void SweepPanel::refresh() {
-    // A parameter attachment runs before the raw values update, so read the parameters themselves.
-    const auto isOn = [this](const char* id) { return processor_.parameters.getParameter(id)->getValue() > 0.5f; };
+    const auto isOn = [this](const char* id) {
+        const auto* raw = processor_.parameters.getRawParameterValue(id);
+        const float value = processor_.midiCc.valueFor(raw);
+        // The attachment can call refresh before APVTS updates its cached value.
+        return (!juce::approximatelyEqual(value, raw->load()) ? value : processor_.parameters.getParameter(id)->getValue()) > 0.5f;
+    };
     const bool isAllBypassed = isOn(params::kMasterBypass);
     const bool isRunning = isOn(params::kSweepEnabled) && !isOn(params::kSweepBypass);
     const bool isHostTempo = isOn(params::kClockSync) && processor_.displayHostTempo.load();
@@ -778,6 +802,8 @@ void SweepPanel::refresh() {
 
 void SweepPanel::selectSlot(int slot) {
     slot = std::clamp(slot, 0, 3);
+    if (slot == selectedSlot_) return;
+    selectedSlot_ = slot;
     slopeEditor_.endDrag();
     auto& state = processor_.parameters;
     bars_.bind(state, params::sweepId(slot, params::kSweepBars));
@@ -886,13 +912,14 @@ BandPanel::BandPanel(Apvts& state, int band)
     refresh(false);
 }
 
-void BandPanel::refresh(bool isSweepDriven) {
-    const bool isAllBypassed = masterBypassValue_.load() > 0.5f;
-    const bool isBypassed = bypassValue_.load() > 0.5f;
-    const int effType = params::effectiveType(juce::roundToInt(typeValue_.load()), juce::roundToInt(extTypeValue_.load()));
-    const bool isWidthUnused = (effType == 0 || effType == 1) && !isSweepDriven && resoValue_.load() <= 0.0005f;
-    const bool isLfoOff = std::abs(lfoDepthValue_.load()) <= 0.0005f;
-    const bool isEnvOff = std::abs(envDepthValue_.load()) <= 0.0005f;
+void BandPanel::refresh(bool isSweepDriven, const MidiCcMapping* mapping) {
+    const auto value = [mapping](const auto& raw) { return mapping != nullptr ? mapping->valueFor(&raw) : raw.load(); };
+    const bool isAllBypassed = value(masterBypassValue_) > 0.5f;
+    const bool isBypassed = value(bypassValue_) > 0.5f;
+    const int effType = params::effectiveType(juce::roundToInt(value(typeValue_)), juce::roundToInt(value(extTypeValue_)));
+    const bool isWidthUnused = (effType == 0 || effType == 1) && !isSweepDriven && value(resoValue_) <= 0.0005f;
+    const bool isLfoOff = std::abs(value(lfoDepthValue_)) <= 0.0005f;
+    const bool isEnvOff = std::abs(value(envDepthValue_)) <= 0.0005f;
     std::ranges::for_each(getChildren(), [&](juce::Component* control) {
         const bool isBandOff = isBypassed && control != &bypass_;
         const bool isDriven = isSweepDriven && (control == &cutoff_ || control == &resonance_);
@@ -965,6 +992,16 @@ StepGrid::StepGrid(Apvts& state, int band, juce::Colour accent)
     });
 }
 
+void StepGrid::refreshMidiCc(const MidiCcMapping& mapping) {
+    std::array<float, 17> next{};
+    for (size_t step = 0; step < values_.size(); ++step)
+        next[step] = mapping.valueFor(values_[step]->paramID);
+    next.back() = mapping.valueFor(length_.paramID);
+    if (next == displayedValues_) return;
+    displayedValues_ = next;
+    repaint();
+}
+
 void StepGrid::mouseDown(const juce::MouseEvent& event) {
     if (event.mods.isPopupMenu()) {
         const auto area = getLocalBounds().toFloat().reduced(kStepGridInset);
@@ -983,6 +1020,7 @@ void StepGrid::mouseDown(const juce::MouseEvent& event) {
 }
 
 void StepGrid::mouseDrag(const juce::MouseEvent& event) {
+    if (event.mods.isPopupMenu()) return;
     const auto area = getLocalBounds().toFloat().reduced(kStepGridInset);
     const float value = juce::jlimit(-1.0f, 1.0f, (area.getCentreY() - event.position.y) / (area.getHeight() * 0.5f));
     const int step = juce::jlimit(0, 15, static_cast<int>((event.position.x - area.getX()) / area.getWidth() * 16.0f));
@@ -1007,6 +1045,7 @@ void StepGrid::mouseUp(const juce::MouseEvent&) {
 }
 
 void StepGrid::mouseDoubleClick(const juce::MouseEvent& event) {
+    if (event.mods.isPopupMenu()) return;
     const auto area = getLocalBounds().toFloat().reduced(kStepGridInset);
     const int step = juce::jlimit(0, 15, static_cast<int>((event.position.x - area.getX()) / area.getWidth() * 16.0f));
     stepAttachments_[static_cast<size_t>(step)]->setValueAsCompleteGesture(0.0f);
@@ -1022,11 +1061,16 @@ void StepGrid::paint(juce::Graphics& g) {
     g.setColour(theme::kTrack);
     g.drawHorizontalLine(juce::roundToInt(centre), area.getX(), area.getRight());
     // Steps past the pattern length do not play, so they draw faint.
-    const int length = juce::roundToInt(length_.convertFrom0to1(length_.getValue()));
+    const auto* processor = dynamic_cast<OpenEdmFilterProcessor*>(&state_.processor);
+    const auto valueFor = [processor](const juce::RangedAudioParameter& parameter) {
+        return processor != nullptr ? processor->midiCc.valueFor(parameter.paramID)
+                                    : parameter.convertFrom0to1(parameter.getValue());
+    };
+    const int length = juce::roundToInt(valueFor(length_));
     const float width = area.getWidth() / 16.0f;
     std::ranges::for_each(std::views::iota(0, 16), [&](int step) {
         const auto* parameter = values_[static_cast<size_t>(step)];
-        const float top = centre - parameter->convertFrom0to1(parameter->getValue()) * area.getHeight() * 0.5f;
+        const float top = centre - valueFor(*parameter) * area.getHeight() * 0.5f;
         const float left = area.getX() + static_cast<float>(step) * width + 2.0f;
         g.setColour(accent_.withAlpha(step < length ? 0.9f : 0.25f));
         g.fillRect(juce::Rectangle<float>::leftTopRightBottom(left, std::min(top, centre) - 1.0f, left + width - 4.0f,
@@ -1085,11 +1129,12 @@ void BandModulation::resized() {
     layoutRow(laneArea_.withTrimmedTop(kCaptionHeight), { &laneDepth_, &lanePhase_, &laneOffset_ });
 }
 
-void BandModulation::refresh(bool isLinked, bool isAllBypassed) {
+void BandModulation::refresh(bool isLinked, bool isAllBypassed, const MidiCcMapping* mapping) {
+    const auto value = [mapping](const auto& raw) { return mapping != nullptr ? mapping->valueFor(&raw) : raw.load(); };
     // Step mode 0 is Off and 2 is Euclidean. MIDI source 0 is Off and 3 is CC.
-    const bool isBypassed = bypassValue_.load() > 0.5f;
-    const int stepMode = juce::roundToInt(stepModeValue_.load());
-    const int midiSource = juce::roundToInt(midiSourceValue_.load());
+    const bool isBypassed = value(bypassValue_) > 0.5f;
+    const int stepMode = juce::roundToInt(value(stepModeValue_));
+    const int midiSource = juce::roundToInt(value(midiSourceValue_));
     const std::array<juce::Component*, 4> stepControls{ &stepLength_, &stepBeats_, &stepRotation_, &stepDepth_ };
     const std::array<juce::Component*, 3> laneControls{ &laneDepth_, &lanePhase_, &laneOffset_ };
     // The hint says what turns a control on. It is empty while the control has an effect.
@@ -1150,10 +1195,11 @@ void ModulationPage::resized() {
     layoutRow(row.withWidth(juce::jmin(row.getWidth(), 820)), { &routing_, &blend_, &channels_, &fmShape_, &fmTarget_ });
 }
 
-void ModulationPage::refresh() {
-    const bool isAllBypassed = masterBypassValue_.load() > 0.5f;
-    const bool isSerial = routingValue_.load() < 0.5f;
-    const bool isFmOff = fmDepthValue_.load() <= 0.0005f;
+void ModulationPage::refresh(const MidiCcMapping* mapping) {
+    const auto value = [mapping](const auto& raw) { return mapping != nullptr ? mapping->valueFor(&raw) : raw.load(); };
+    const bool isAllBypassed = value(masterBypassValue_) > 0.5f;
+    const bool isSerial = value(routingValue_) < 0.5f;
+    const bool isFmOff = value(fmDepthValue_) <= 0.0005f;
     std::ranges::for_each(std::initializer_list<juce::Component*>{ &routing_, &blend_, &channels_, &fmShape_, &fmTarget_ },
                           [&](juce::Component* control) {
         const bool isBlendUnused = control == &blend_ && isSerial;
@@ -1163,9 +1209,9 @@ void ModulationPage::refresh() {
             : (isFmUnused ? "Turn up FM Depth on the Effects strip to use this control." : juce::String{});
         setInactive(*control, isAllBypassed || ownHint.isNotEmpty(), isAllBypassed ? kAllBypassHint : ownHint);
     });
-    const bool isLinked = channelsValue_.load() < 0.5f;
-    bandA_.refresh(isLinked, isAllBypassed);
-    bandB_.refresh(isLinked, isAllBypassed);
+    const bool isLinked = value(channelsValue_) < 0.5f;
+    bandA_.refresh(isLinked, isAllBypassed, mapping);
+    bandB_.refresh(isLinked, isAllBypassed, mapping);
 }
 
 EffectsPanel::EffectsPanel(OpenEdmFilterProcessor& processor)
@@ -1215,7 +1261,7 @@ EffectsPanel::EffectsPanel(OpenEdmFilterProcessor& processor)
 void EffectsPanel::timerCallback() {
     inputMeter_.update();
     outputMeter_.update();
-    const auto raw = [this](const char* id) { return processor_.parameters.getRawParameterValue(id)->load(); };
+    const auto raw = [this](const char* id) { return processor_.midiCc.valueFor(id); };
     const bool isAllBypassed = raw(params::kMasterBypass) > 0.5f;
     const bool isLimiting = raw(params::kLimiter) > 0.5f;
     const bool isDriveOff = raw(params::kDrive) <= 0.0005f;

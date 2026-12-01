@@ -38,6 +38,10 @@ The animated pair of filter curves beside the title pulses with the host transpo
 
 The original four positions on the **A Type** and **B Type** automation lanes keep their normalized values. **A Response** and **B Response** select the new modes. Choose **Original Type** on that lane to follow the original type automation again. The native Type menu manages both lanes. Earlier projects and factory presets start in Original Type.
 
+## Assign MIDI CC
+
+Right-click a parameter control and choose **MIDI CC** to assign CC 0–127 or clear the assignment with **Unassigned**. Send that CC to the plugin’s MIDI input on any channel. The host project saves assignments with the plugin instance, and preset changes keep them. Controls still support manual edits and host automation. The Modulation page’s MIDI source can still use the same CC to modulate cutoff.
+
 ## Install and compatibility
 
 The v1.13.0 release includes VST3, AU, LV2, and standalone packages for macOS, Windows, and Linux. The macOS package supports Apple Silicon and Intel. The Windows and Linux packages are x64.

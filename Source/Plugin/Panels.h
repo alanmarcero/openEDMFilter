@@ -86,11 +86,12 @@ public:
     void paintOverChildren(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& event) override;
     void resized() override;
+    void refreshMidiCc();
     void refresh();
 
 private:
     OpenEdmFilterProcessor& processor_;
-    juce::TextButton enabled_{ "AUTO SWEEP" };
+    ParameterContextControl<juce::TextButton> enabled_{ "AUTO SWEEP" };
     Toggle clockSync_;
     Choice timeSig_;
     Choice bars_;
@@ -107,10 +108,11 @@ private:
     Knob resEnd_;
     Knob resSlope_;
     std::array<std::unique_ptr<Knob>, 8> effectKnobs_;
-    std::array<juce::TextButton, 4> slotButtons_;
+    std::array<ParameterContextControl<juce::TextButton>, 4> slotButtons_;
     juce::Rectangle<int> crushArea_;
     juce::Rectangle<int> glitchArea_;
     void selectSlot(int slot);
+    int selectedSlot_ = -1;
     juce::Rectangle<int> clockArea_;
     juce::String clockCaption_{ "Clock" };
     juce::Rectangle<int> editorArea_;
@@ -126,7 +128,7 @@ public:
     BandPanel(Apvts& state, int band);
     void paint(juce::Graphics& g) override;
     void resized() override;
-    void refresh(bool isSweepDriven);
+    void refresh(bool isSweepDriven, const MidiCcMapping* mapping = nullptr);
 
 private:
     juce::String title_;
@@ -162,6 +164,7 @@ class StepGrid : public juce::Component, public juce::SettableTooltipClient {
 public:
     StepGrid(Apvts& state, int band, juce::Colour accent);
     void paint(juce::Graphics& g) override;
+    void refreshMidiCc(const MidiCcMapping& mapping);
     void mouseDown(const juce::MouseEvent& event) override;
     void mouseDrag(const juce::MouseEvent& event) override;
     void mouseUp(const juce::MouseEvent& event) override;
@@ -174,6 +177,7 @@ private:
     juce::RangedAudioParameter& length_;
     juce::ParameterAttachment lengthWatcher_;
     std::array<juce::RangedAudioParameter*, 16> values_{};
+    std::array<float, 17> displayedValues_{};
     std::vector<std::unique_ptr<juce::ParameterAttachment>> stepAttachments_;
     std::array<bool, 16> isDrawing_{};
     int lastStep_ = -1;
@@ -185,7 +189,7 @@ public:
     BandModulation(Apvts& state, int band);
     void paint(juce::Graphics& g) override;
     void resized() override;
-    void refresh(bool isLinked, bool isAllBypassed);
+    void refresh(bool isLinked, bool isAllBypassed, const MidiCcMapping* mapping = nullptr);
 
 private:
     juce::String title_;
@@ -217,7 +221,7 @@ public:
     explicit ModulationPage(Apvts& state);
     void paint(juce::Graphics& g) override;
     void resized() override;
-    void refresh();
+    void refresh(const MidiCcMapping* mapping = nullptr);
 
 private:
     Choice routing_;

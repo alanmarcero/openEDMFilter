@@ -15,6 +15,11 @@ constexpr int kControlHeight = 36;
 constexpr int kCellGap = 4;
 constexpr float kTitleFontSize = 11.5f;
 
+void clearMidiOverride(Apvts& state, juce::StringRef id) {
+    if (auto* processor = dynamic_cast<OpenEdmFilterProcessor*>(&state.processor))
+        processor->midiCc.clearOverride(id);
+}
+
 } // namespace
 
 Knob::Knob(Apvts& state, const juce::String& parameterId, const juce::String& title, juce::Colour accent)
@@ -54,6 +59,10 @@ void Knob::paintOverChildren(juce::Graphics& g) {
     if (isParamLocked(state_, getComponentID()))
         drawPadlockBadge(g, { static_cast<float>(getWidth()) - 13.0f,
                               static_cast<float>(slider_.getY()) + 1.0f, 11.0f, 12.0f }, accent_);
+}
+
+void Knob::refreshMidiCc(const MidiCcMapping& mapping) {
+    refreshMidiCcControl(slider_, getComponentID(), state_, mapping);
 }
 
 void Knob::mouseDown(const juce::MouseEvent& event) {
@@ -107,6 +116,7 @@ Choice::Choice(Apvts& state, const juce::String& parameterId, const juce::String
     }
     attachment_ = std::make_unique<Apvts::ComboBoxAttachment>(state, parameterId, box_);
     setComponentID(parameterId);
+    box_.onChange = [this] { clearMidiOverride(state_, getComponentID()); };
     box_.setTitle(title.isNotEmpty() ? title : state.getParameter(parameterId)->getName(64));
     box_.setColour(juce::ComboBox::outlineColourId, accent);
     title_.setFont(juce::FontOptions(kTitleFontSize, juce::Font::bold));
@@ -129,12 +139,17 @@ void Choice::paintOverChildren(juce::Graphics& g) {
                               static_cast<float>(box_.getY()) + 2.0f, 11.0f, 12.0f }, accent_);
 }
 
+void Choice::refreshMidiCc(const MidiCcMapping& mapping) {
+    refreshMidiCcControl(box_, getComponentID(), state_, mapping);
+}
+
 void Choice::mouseDown(const juce::MouseEvent& event) {
     if (event.mods.isPopupMenu())
         showParamLockMenu(*this, state_, { getComponentID() }, box_.getTitle());
 }
 
 void Choice::bind(Apvts& state, const juce::String& parameterId) {
+    const juce::ScopedValueSetter<std::function<void()>> suspendEditHandler(box_.onChange, {});
     attachment_.reset();
     setComponentID(parameterId);
     // A box with no visible title uses the parameter name as its screen reader title.
@@ -173,7 +188,9 @@ FilterTypeMenu::FilterTypeMenu(Apvts& state, int band, juce::Colour accent)
     onChange = [this] {
         const int index = getSelectedId() - 1;
         if (index < 0) return;
+        clearMidiOverride(state_, response_.paramID);
         if (index < original_.choices.size()) {
+            clearMidiOverride(state_, original_.paramID);
             originalAttachment_.setValueAsCompleteGesture(static_cast<float>(index));
             responseAttachment_.setValueAsCompleteGesture(0);
         } else {
@@ -189,6 +206,11 @@ void FilterTypeMenu::paintOverChildren(juce::Graphics& g) {
         || isParamLocked(state_, params::bandId(band_, params::kExtendedType))) {
         drawPadlockBadge(g, { static_cast<float>(getWidth()) - 30.0f, 2.0f, 11.0f, 12.0f }, accent_);
     }
+}
+
+void FilterTypeMenu::refreshMidiCc(const MidiCcMapping& mapping) {
+    const auto value = [&](const auto& parameter) { return static_cast<int>(mapping.valueFor(parameter.paramID)); };
+    setSelectedId(params::effectiveType(value(original_), value(response_)) + 1, juce::dontSendNotification);
 }
 
 void FilterTypeMenu::mouseDown(const juce::MouseEvent& event) {
@@ -214,6 +236,7 @@ Toggle::Toggle(Apvts& state, const juce::String& parameterId, const juce::String
     setComponentID(parameterId);
     button_.setTitle(spokenTitle.isNotEmpty() ? spokenTitle : text);
     button_.setClickingTogglesState(true);
+    button_.onClick = [this] { clearMidiOverride(state_, getComponentID()); };
     button_.setColour(juce::TextButton::buttonOnColourId, accent);
     addAndMakeVisible(button_);
     addMouseListener(this, true);
@@ -227,6 +250,10 @@ void Toggle::paintOverChildren(juce::Graphics& g) {
     if (isParamLocked(state_, getComponentID()))
         drawPadlockBadge(g, { static_cast<float>(button_.getRight()) - 11.0f,
                               static_cast<float>(button_.getY()) + 2.0f, 9.0f, 10.0f }, accent_);
+}
+
+void Toggle::refreshMidiCc(const MidiCcMapping& mapping) {
+    refreshMidiCcControl(button_, getComponentID(), state_, mapping);
 }
 
 void Toggle::mouseDown(const juce::MouseEvent& event) {
@@ -400,11 +427,31 @@ void showParamLockMenu(juce::Component& anchor, Apvts& state, std::vector<juce::
         menu.addItem(2, "Unlock all parameters");
     }
 
+    constexpr int ccFirstId = 10000;
+    constexpr int ccItemCount = 129;
+    juce::PopupMenu ccMenu;
+    for (size_t i = 0; i < paramIds.size(); ++i) {
+        const int first = ccFirstId + static_cast<int>(i) * ccItemCount;
+        if (paramIds.size() == 1) {
+            processor->midiCc.addMenuItems(ccMenu, paramIds[i], first);
+        } else if (auto* parameter = state.getParameter(paramIds[i])) {
+            juce::PopupMenu choices;
+            processor->midiCc.addMenuItems(choices, paramIds[i], first);
+            ccMenu.addSubMenu(parameter->getName(64), choices);
+        }
+    }
+    menu.addSubMenu("MIDI CC", ccMenu);
+
     const juce::Component::SafePointer<juce::Component> safeAnchor(&anchor);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&anchor),
                        [processor, ids = std::move(paramIds), locked,
                         groupIds = std::move(groupParamIds), groupLocked, safeAnchor](int result) {
-        if (result == 1) {
+        if (safeAnchor == nullptr) return;
+        if (result >= ccFirstId) {
+            const auto index = static_cast<size_t>((result - ccFirstId) / ccItemCount);
+            if (index < ids.size())
+                processor->midiCc.applyMenuItem(ids[index], result, ccFirstId + static_cast<int>(index) * ccItemCount);
+        } else if (result == 1) {
             for (const auto& id : ids)
                 processor->setParamLocked(id, !locked);
         } else if (result == 3) {
@@ -415,12 +462,10 @@ void showParamLockMenu(juce::Component& anchor, Apvts& state, std::vector<juce::
         } else {
             return;
         }
-        if (safeAnchor != nullptr) {
-            if (auto* top = safeAnchor->getTopLevelComponent())
-                top->repaint();
-            else
-                safeAnchor->repaint();
-        }
+        if (auto* top = safeAnchor->getTopLevelComponent())
+            top->repaint();
+        else
+            safeAnchor->repaint();
     });
 }
 

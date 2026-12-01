@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../suite/MidiCcMapping.h"
+
 #include "FilterEngine.h"
 #include "ABCompare.h"
 #include "ParameterUndo.h"
@@ -82,6 +84,7 @@ public:
     [[nodiscard]] bool hasAnyLockedParams() const;
 
     juce::AudioProcessorValueTreeState parameters;
+    MidiCcMapping midiCc{ parameters };
 
     // Modulated cutoffs, resonances, sweep phase and active tempo for the UI, written by the audio thread.
     std::array<std::atomic<float>, openedm::core::FilterEngine::kNumBands> displayCutoffs{};
@@ -208,7 +211,8 @@ private:
     std::uint64_t controllerOrder_ = 0;
     void setPreset(const juce::String& name, bool isEdited);
     void handleMidi(const juce::MidiMessage& message) noexcept;
-    void updateInputAnalysis(const juce::AudioBuffer<float>& buffer, float inputGain) noexcept;
+    openedm::core::EngineSettings currentEngineSettings() const noexcept;
+    void updateInputAnalysis(const juce::AudioBuffer<float>& buffer, int start, int end, float inputGain) noexcept;
     void updateOutputMeter(const juce::AudioBuffer<float>& buffer) noexcept;
     void updateSpectrumFrame() noexcept;
     static void updatePeakMeter(std::atomic<float>& meter, float peak) noexcept;

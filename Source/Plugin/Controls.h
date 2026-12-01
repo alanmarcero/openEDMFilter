@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../suite/MidiCcControls.h"
 #include <atomic>
 #include <vector>
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -15,6 +16,7 @@ public:
     ~Knob() override;
     void resized() override;
     void paintOverChildren(juce::Graphics& g) override;
+    void refreshMidiCc(const MidiCcMapping& mapping);
     void mouseDown(const juce::MouseEvent& event) override;
     void bind(Apvts& state, const juce::String& parameterId);
     void setTooltip(const juce::String& text);
@@ -22,7 +24,7 @@ public:
 private:
     Apvts& state_;
     juce::Colour accent_;
-    juce::Slider slider_;
+    ParameterContextControl<juce::Slider> slider_;
     juce::Label title_;
     std::unique_ptr<Apvts::SliderAttachment> attachment_;
     bool dragging_ = false;
@@ -37,6 +39,7 @@ public:
     ~Choice() override;
     void resized() override;
     void paintOverChildren(juce::Graphics& g) override;
+    void refreshMidiCc(const MidiCcMapping& mapping);
     void mouseDown(const juce::MouseEvent& event) override;
     void bind(Apvts& state, const juce::String& parameterId);
     void setTooltip(const juce::String& text);
@@ -58,6 +61,7 @@ class FilterTypeMenu : public juce::ComboBox {
 public:
     FilterTypeMenu(Apvts& state, int band, juce::Colour accent);
     void paintOverChildren(juce::Graphics& g) override;
+    void refreshMidiCc(const MidiCcMapping& mapping);
     void mouseDown(const juce::MouseEvent& event) override;
 private:
     Apvts& state_;
@@ -77,13 +81,14 @@ public:
     ~Toggle() override;
     void resized() override;
     void paintOverChildren(juce::Graphics& g) override;
+    void refreshMidiCc(const MidiCcMapping& mapping);
     void mouseDown(const juce::MouseEvent& event) override;
     void setTooltip(const juce::String& text);
 
 private:
     Apvts& state_;
     juce::Colour accent_;
-    juce::TextButton button_;
+    ParameterContextControl<juce::TextButton> button_;
     Apvts::ButtonAttachment attachment_;
 };
 

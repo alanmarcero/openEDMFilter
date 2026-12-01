@@ -244,27 +244,27 @@ juce::String OpenEdmFilterProcessor::presetDisplayName() const {
 }
 
 int OpenEdmFilterProcessor::currentSweepSlot() const noexcept {
-    return std::clamp(static_cast<int>(values_.sweepSlot->load()), 0, 3);
+    return std::clamp(static_cast<int>(midiCc.valueFor(values_.sweepSlot)), 0, 3);
 }
 
 core::AutoSweepSettings OpenEdmFilterProcessor::currentSweepSettings() const noexcept {
     const auto& sweep = values_.sweeps[static_cast<size_t>(currentSweepSlot())];
-    const auto isOn = [](const std::atomic<float>* value) { return value->load() > 0.5f; };
-    const auto choice = [](const std::atomic<float>* value) { return static_cast<int>(value->load()); };
+    const auto isOn = [this](const std::atomic<float>* value) { return midiCc.valueFor(value) > 0.5f; };
+    const auto choice = [this](const std::atomic<float>* value) { return static_cast<int>(midiCc.valueFor(value)); };
     const auto barIndex = static_cast<size_t>(std::clamp(choice(sweep.sweepBars), 0, static_cast<int>(params::kSweepBarCounts.size()) - 1));
     return core::AutoSweepSettings{
         isOn(values_.sweepEnabled) && !isOn(values_.sweepBypass),
         static_cast<core::SweepTarget>(choice(sweep.sweepTarget)),
         params::kSweepBarCounts[barIndex],
         static_cast<core::SweepMode>(choice(sweep.sweepMode)),
-        sweep.sweepCutoffStart->load(),
-        sweep.sweepCutoffEnd->load(),
-        sweep.sweepCutoffSlope->load(),
-        sweep.sweepResStart->load(),
-        sweep.sweepResEnd->load(),
-        sweep.sweepResSlope->load(),
-        { sweep.effects[0]->load(), sweep.effects[1]->load(), sweep.effects[2]->load(), sweep.effects[3]->load() },
-        { sweep.effects[4]->load(), sweep.effects[5]->load(), sweep.effects[6]->load(), sweep.effects[7]->load() }
+        midiCc.valueFor(sweep.sweepCutoffStart),
+        midiCc.valueFor(sweep.sweepCutoffEnd),
+        midiCc.valueFor(sweep.sweepCutoffSlope),
+        midiCc.valueFor(sweep.sweepResStart),
+        midiCc.valueFor(sweep.sweepResEnd),
+        midiCc.valueFor(sweep.sweepResSlope),
+        { midiCc.valueFor(sweep.effects[0]), midiCc.valueFor(sweep.effects[1]), midiCc.valueFor(sweep.effects[2]), midiCc.valueFor(sweep.effects[3]) },
+        { midiCc.valueFor(sweep.effects[4]), midiCc.valueFor(sweep.effects[5]), midiCc.valueFor(sweep.effects[6]), midiCc.valueFor(sweep.effects[7]) }
     };
 }
 
@@ -278,14 +278,14 @@ void OpenEdmFilterProcessor::updatePeakMeter(std::atomic<float>& meter, float pe
     while (peak > held && !meter.compare_exchange_weak(held, peak, std::memory_order_relaxed)) {}
 }
 
-void OpenEdmFilterProcessor::updateInputAnalysis(const juce::AudioBuffer<float>& buffer, float inputGain) noexcept {
+void OpenEdmFilterProcessor::updateInputAnalysis(const juce::AudioBuffer<float>& buffer, int start, int end, float inputGain) noexcept {
     const int channels = std::min(2, buffer.getNumChannels());
     if (channels == 0) {
         spectrumWriteIndex_ = 0;
         return;
     }
     float peak = 0.0f;
-    for (int sample = 0; sample < buffer.getNumSamples(); ++sample) {
+    for (int sample = start; sample < end; ++sample) {
         for (int channel = 0; channel < channels; ++channel)
             peak = std::max(peak, std::abs(buffer.getSample(channel, sample) * inputGain));
     }
@@ -297,7 +297,7 @@ void OpenEdmFilterProcessor::updateInputAnalysis(const juce::AudioBuffer<float>&
         return;
     }
 
-    for (int sample = 0; sample < buffer.getNumSamples(); ++sample) {
+    for (int sample = start; sample < end; ++sample) {
         const size_t write = spectrumWriteIndex_++;
         for (int channel = 0; channel < 2; ++channel) {
             const int sourceChannel = std::min(channel, channels - 1);
@@ -408,24 +408,23 @@ void OpenEdmFilterProcessor::handleMidi(const juce::MidiMessage& message) noexce
     engine_.setMidiValue(core::MidiSource::Aftertouch, pressure);
 }
 
-void OpenEdmFilterProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
-    juce::ScopedNoDenormals noDenormals;
-    const auto isOn = [](const std::atomic<float>* value) { return value->load() > 0.5f; };
-    const auto choice = [](const std::atomic<float>* value) { return static_cast<int>(value->load()); };
+core::EngineSettings OpenEdmFilterProcessor::currentEngineSettings() const noexcept {
+    const auto isOn = [this](const std::atomic<float>* value) { return midiCc.valueFor(value) > 0.5f; };
+    const auto choice = [this](const std::atomic<float>* value) { return static_cast<int>(midiCc.valueFor(value)); };
 
     const auto bandSettings = [&](const BandParameters& band) {
         core::BandSettings settings{
             core::FilterShape{ !isOn(band.bypass), static_cast<core::FilterType>(params::effectiveType(choice(band.type), choice(band.extendedType))),
-                               static_cast<core::FilterSlope>(choice(band.slope)), band.resonance->load(),
-                               band.width->load() },
-            band.cutoff->load(),
+                               static_cast<core::FilterSlope>(choice(band.slope)), midiCc.valueFor(band.resonance),
+                               midiCc.valueFor(band.width) },
+            midiCc.valueFor(band.cutoff),
             static_cast<core::LfoShape>(choice(band.lfoShape)),
             params::kLfoBeats[static_cast<size_t>(std::clamp(choice(band.lfoRate), 0, static_cast<int>(params::kLfoBeats.size()) - 1))],
-            band.lfoDepth->load(),
-            band.envSource->load(),
-            band.envAttack->load(),
-            band.envRelease->load(),
-            band.envDepth->load()
+            midiCc.valueFor(band.lfoDepth),
+            midiCc.valueFor(band.envSource),
+            midiCc.valueFor(band.envAttack),
+            midiCc.valueFor(band.envRelease),
+            midiCc.valueFor(band.envDepth)
         };
         settings.envListen = static_cast<core::EnvelopeListen>(choice(band.envInput));
         return settings;
@@ -433,29 +432,59 @@ void OpenEdmFilterProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
 
     core::EngineSettings settings{
         { bandSettings(values_.bands[0]), bandSettings(values_.bands[1]) },
-        values_.fmRate->load(),
-        values_.fmDepth->load(),
-        values_.drive->load(),
+        midiCc.valueFor(values_.fmRate),
+        midiCc.valueFor(values_.fmDepth),
+        midiCc.valueFor(values_.drive),
         static_cast<core::Placement>(choice(values_.drivePosition)),
-        values_.crushRate->load(),
+        midiCc.valueFor(values_.crushRate),
         choice(values_.crushBits),
-        values_.crushMix->load(),
+        midiCc.valueFor(values_.crushMix),
         static_cast<core::Placement>(choice(values_.crushPosition)),
         isOn(values_.crushLink),
-        values_.ringFrequency->load(),
-        values_.ringMix->load(),
-        values_.mix->load(),
-        juce::Decibels::decibelsToGain(values_.output->load()),
+        midiCc.valueFor(values_.ringFrequency),
+        midiCc.valueFor(values_.ringMix),
+        midiCc.valueFor(values_.mix),
+        juce::Decibels::decibelsToGain(midiCc.valueFor(values_.output)),
         isOn(values_.limiter),
-        juce::Decibels::decibelsToGain(values_.ceiling->load()),
+        juce::Decibels::decibelsToGain(midiCc.valueFor(values_.ceiling)),
         isOn(values_.inertia),
         currentSweepSettings(),
         isOn(values_.masterBypass)
     };
-    settings.inputGain = juce::Decibels::decibelsToGain(values_.inputGain->load());
-    settings.subPreserveHz = values_.subPreserve->load();
-    settings.analogDrift = values_.analogDrift->load();
-    settings.stereoSpread = values_.stereoSpread->load();
+    settings.inputGain = juce::Decibels::decibelsToGain(midiCc.valueFor(values_.inputGain));
+    settings.subPreserveHz = midiCc.valueFor(values_.subPreserve);
+    settings.analogDrift = midiCc.valueFor(values_.analogDrift);
+    settings.stereoSpread = midiCc.valueFor(values_.stereoSpread);
+
+    settings.parallel = isOn(routing_);
+    settings.parallelBlend = midiCc.valueFor(parallelBlend_);
+    settings.fmShape = static_cast<core::LfoShape>(choice(fmShape_));
+    settings.fmTarget = static_cast<core::ModTarget>(choice(fmTarget_));
+    settings.stereoMode = static_cast<core::StereoMode>(choice(stereoMode_));
+    std::ranges::for_each(std::views::iota(size_t{0}, modulation_.size()), [&](size_t band) {
+        const auto& mod = modulation_[band];
+        auto& target = settings.bands[band];
+        target.midiSource = static_cast<core::MidiSource>(choice(mod.midiSource));
+        target.midiCC = choice(mod.midiCC);
+        target.midiDepth = midiCc.valueFor(mod.midiDepth);
+        target.step.mode = static_cast<core::StepMode>(choice(mod.stepMode));
+        target.step.length = choice(mod.stepLength);
+        target.step.pulses = choice(mod.stepPulses);
+        target.step.rotation = choice(mod.stepRotation);
+        target.step.beatsPerStep = midiCc.valueFor(mod.stepBeats);
+        target.step.depth = midiCc.valueFor(mod.stepDepth);
+        target.lane2Depth = midiCc.valueFor(mod.lane2Depth);
+        target.lane2Phase = midiCc.valueFor(mod.lane2Phase);
+        target.lane2Offset = midiCc.valueFor(mod.lane2Offset);
+        std::ranges::transform(mod.steps, target.step.values.begin(), [this](const auto* value) { return midiCc.valueFor(value); });
+    });
+
+    return settings;
+}
+
+void OpenEdmFilterProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
+    juce::ScopedNoDenormals noDenormals;
+    auto settings = currentEngineSettings();
 
     const int layoutChannels = getTotalNumInputChannels();
     const bool bufferMatchesLayout = layoutChannels > 0 && buffer.getNumChannels() >= layoutChannels;
@@ -473,53 +502,24 @@ void OpenEdmFilterProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
         for (int channel = 0; channel < sidechainChannels; ++channel)
             sidechainBase[channel] = sidechainBuffer.getWritePointer(channel);
     }
-    updateInputAnalysis(mainBuffer, settings.bypassed ? 1.0f : settings.inputGain);
 
-    settings.parallel = isOn(routing_);
-    settings.parallelBlend = parallelBlend_->load();
-    settings.fmShape = static_cast<core::LfoShape>(choice(fmShape_));
-    settings.fmTarget = static_cast<core::ModTarget>(choice(fmTarget_));
-    settings.stereoMode = static_cast<core::StereoMode>(choice(stereoMode_));
-    std::ranges::for_each(std::views::iota(size_t{0}, modulation_.size()), [&](size_t band) {
-        const auto& mod = modulation_[band];
-        auto& target = settings.bands[band];
-        target.midiSource = static_cast<core::MidiSource>(choice(mod.midiSource));
-        target.midiCC = choice(mod.midiCC);
-        target.midiDepth = mod.midiDepth->load();
-        target.step.mode = static_cast<core::StepMode>(choice(mod.stepMode));
-        target.step.length = choice(mod.stepLength);
-        target.step.pulses = choice(mod.stepPulses);
-        target.step.rotation = choice(mod.stepRotation);
-        target.step.beatsPerStep = mod.stepBeats->load();
-        target.step.depth = mod.stepDepth->load();
-        target.lane2Depth = mod.lane2Depth->load();
-        target.lane2Phase = mod.lane2Phase->load();
-        target.lane2Offset = mod.lane2Offset->load();
-        std::ranges::transform(mod.steps, target.step.values.begin(), [](const auto* value) { return value->load(); });
-    });
-
-    const bool syncToHost = isOn(values_.clockSync);
-    const double manualBpm = static_cast<double>(values_.tempoBpm->load());
-    const int sigChoice = choice(values_.timeSignature);
-    const double manualBeatsPerBar = params::beatsPerBarForSignature(sigChoice);
-    const auto [menuNumerator, menuDenominator]
-        = params::kTimeSignatures[static_cast<size_t>(std::clamp(sigChoice, 0, static_cast<int>(params::kTimeSignatures.size()) - 1))];
-    juce::AudioPlayHead::TimeSignature signature{ menuNumerator, menuDenominator };
+    juce::AudioPlayHead::TimeSignature signature{};
     bool hostTempo = false;
-
     bool hostStopped = false;
-    const core::Transport transport = [&] {
-        if (!syncToHost) {
-            return core::Transport{ manualBpm, std::nullopt, manualBeatsPerBar };
-        }
-        auto* playHead = getPlayHead();
-        if (playHead == nullptr) {
-            return core::Transport{ manualBpm, std::nullopt, manualBeatsPerBar };
-        }
-        const auto position = playHead->getPosition();
-        if (!position.hasValue()) {
-            return core::Transport{ manualBpm, std::nullopt, manualBeatsPerBar };
-        }
+    const auto* playHead = getPlayHead();
+    const auto position = playHead != nullptr ? playHead->getPosition() : juce::Optional<juce::AudioPlayHead::PositionInfo>{};
+    const auto readTransport = [&]() -> core::Transport {
+        const bool syncToHost = midiCc.valueFor(values_.clockSync) > 0.5f;
+        const double manualBpm = static_cast<double>(midiCc.valueFor(values_.tempoBpm));
+        const int sigChoice = static_cast<int>(midiCc.valueFor(values_.timeSignature));
+        const double manualBeatsPerBar = params::beatsPerBarForSignature(sigChoice);
+        const auto [menuNumerator, menuDenominator]
+            = params::kTimeSignatures[static_cast<size_t>(std::clamp(sigChoice, 0, static_cast<int>(params::kTimeSignatures.size()) - 1))];
+        signature = { menuNumerator, menuDenominator };
+        hostTempo = false;
+        hostStopped = false;
+        if (!syncToHost || !position.hasValue())
+            return { manualBpm, std::nullopt, manualBeatsPerBar };
         hostStopped = wrapperType != wrapperType_Standalone && !position->getIsPlaying();
         hostTempo = position->getBpm().hasValue();
         const double bpm = position->getBpm().orFallback(manualBpm);
@@ -536,7 +536,9 @@ void OpenEdmFilterProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
         }
         // Keep the playhead while stopped so the sweep holds instead of free-running.
         return core::Transport{ bpm, *position->getPpqPosition(), beatsPerBar, position->getIsPlaying() };
-    }();
+    };
+
+    auto transport = readTransport();
 
     int rendered = 0;
     const auto renderUntil = [&](int end) {
@@ -552,13 +554,20 @@ void OpenEdmFilterProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
         auto segmentTransport = transport;
         if (segmentTransport.ppqPosition.has_value() && transport.playing)
             *segmentTransport.ppqPosition += rendered / processingSampleRate_ * transport.bpm / 60.0;
+        updateInputAnalysis(mainBuffer, rendered, end, settings.bypassed ? 1.0f : settings.inputGain);
         engine_.process(settings, segmentTransport, channels.data(), count, end - rendered,
                         sidechainChannels > 0 ? sidechainPtrs : nullptr, sidechainChannels);
         rendered = end;
     };
     std::ranges::for_each(midi, [&](const auto metadata) {
         renderUntil(std::clamp(metadata.samplePosition, 0, buffer.getNumSamples()));
-        if (metadata.numBytes <= 3) handleMidi(metadata.getMessage());
+        if (metadata.numBytes > 3) return;
+        const auto message = metadata.getMessage();
+        handleMidi(message);
+        if (message.isController() && midiCc.applyCc(message.getControllerNumber(), message.getControllerValue())) {
+            settings = currentEngineSettings();
+            transport = readTransport();
+        }
     });
     renderUntil(buffer.getNumSamples());
     midi.clear();
@@ -645,6 +654,7 @@ void OpenEdmFilterProcessor::getStateInformation(juce::MemoryBlock& destData) {
             state.appendChild(lockedTree, nullptr);
         }
     }
+    midiCc.writeState(state);
     const auto xml = state.createXml();
     copyXmlToBinary(*xml, destData);
 }
@@ -655,6 +665,8 @@ void OpenEdmFilterProcessor::setStateInformation(const void* data, int sizeInByt
         return;
     }
     auto state = juce::ValueTree::fromXml(*xml);
+    midiCc.restoreState(state);
+    state.removeChild(state.getChildWithName("MidiCcMappings"), nullptr);
     params::migrateSweepBarState(state);
     for (auto* parameter : getParameters()) {
         auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(parameter);

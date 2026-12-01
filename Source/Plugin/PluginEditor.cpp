@@ -168,10 +168,22 @@ void OpenEdmFilterEditor::timerCallback() {
     suiteBar_.setHistoryEnabled(processor_.canUndoEdit(), processor_.canRedoEdit());
     suiteBar_.setActiveSlot(processor_.abSlot());
     const auto sweep = processor_.currentSweepSettings();
-    bandA_.refresh(openedm::core::AutoSweep::appliesToBand(sweep, 0));
-    bandB_.refresh(openedm::core::AutoSweep::appliesToBand(sweep, 1));
+    bandA_.refresh(openedm::core::AutoSweep::appliesToBand(sweep, 0), &processor_.midiCc);
+    bandB_.refresh(openedm::core::AutoSweep::appliesToBand(sweep, 1), &processor_.midiCc);
+    sweep_.refreshMidiCc();
     sweep_.refresh();
-    modulationPage_.refresh();
+    modulationPage_.refresh(&processor_.midiCc);
+    using namespace openedm::ui;
+    const auto refreshCc = [this](auto&& self, juce::Component& control) -> void {
+        if (!control.isVisible()) return;
+        if (auto* knob = dynamic_cast<Knob*>(&control)) knob->refreshMidiCc(processor_.midiCc);
+        else if (auto* choice = dynamic_cast<Choice*>(&control)) choice->refreshMidiCc(processor_.midiCc);
+        else if (auto* toggle = dynamic_cast<Toggle*>(&control)) toggle->refreshMidiCc(processor_.midiCc);
+        else if (auto* type = dynamic_cast<FilterTypeMenu*>(&control)) type->refreshMidiCc(processor_.midiCc);
+        else if (auto* steps = dynamic_cast<StepGrid*>(&control)) steps->refreshMidiCc(processor_.midiCc);
+        else for (auto* child : control.getChildren()) self(self, *child);
+    };
+    refreshCc(refreshCc, *this);
     openedm::ui::setInactive(freezeSpectrumButton_, !spectrumButton_.getToggleState(), "Turn on SPECTRUM to freeze the trace.");
     if (modulationPage_.isVisible() != processor_.modulationPageVisible.load())
         resized();
