@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.14.5
+
+- Adds right-click MIDI CC parameter assignments saved with the session.
+
 ## v1.14.4
 
 - Guards parameter undo gesture tracking to the message thread.
