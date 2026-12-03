@@ -2,7 +2,7 @@
 
 A dual filter effect for shaping transitions, resonant builds, and moving sounds. Combine two filters, tempo-synced sweeps, and modulation.
 
-[Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager/releases/latest) · [Download v1.13.0](https://github.com/alanmarcero/openEDMFilter/releases/tag/v1.13.0)
+[Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest) · [Download v1.13.0](https://github.com/alanmarcero/openEDMFilter-releases/releases/tag/v1.13.0)
 
 ## Beta
 
@@ -52,7 +52,7 @@ The v1.13.0 release includes VST3, AU, LV2, and standalone packages for macOS, W
 | Windows, x64 | VST3, LV2, Standalone |
 | Linux, x64 | VST3, LV2, Standalone |
 
-OpenVST Manager installs VST3 and AU. Install LV2 and the standalone app from the [release packages](https://github.com/alanmarcero/openEDMFilter/releases/tag/v1.13.0). Rescan your host after installation. Some hosts may ask you to select the plugin again in older AU sessions. The macOS AU now accepts MIDI. Route a sidechain in the host when an envelope should follow another track.
+OpenVST Manager installs VST3 and AU. Install LV2 and the standalone app from the [release packages](https://github.com/alanmarcero/openEDMFilter-releases/releases/tag/v1.13.0). Rescan your host after installation. Some hosts may ask you to select the plugin again in older AU sessions. The macOS AU now accepts MIDI. Route a sidechain in the host when an envelope should follow another track.
 
 ## License
 
