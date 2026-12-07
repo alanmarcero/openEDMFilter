@@ -429,34 +429,54 @@ void showParamLockMenu(juce::Component& anchor, Apvts& state, std::vector<juce::
 
     constexpr int ccFirstId = 10000;
     constexpr int ccItemCount = 129;
+    constexpr int valFirstId = 20000;
+    constexpr int valItemCount = 100;
     juce::PopupMenu ccMenu;
-    for (size_t i = 0; i < paramIds.size(); ++i) {
-        const int first = ccFirstId + static_cast<int>(i) * ccItemCount;
+    juce::PopupMenu valueMenu;
+    std::vector<std::vector<float>> valueItems(paramIds.size());
+    std::ranges::for_each(std::views::iota(size_t{ 0 }, paramIds.size()), [&](size_t i) {
+        const int firstCc = ccFirstId + static_cast<int>(i) * ccItemCount;
+        const int firstVal = valFirstId + static_cast<int>(i) * valItemCount;
         if (paramIds.size() == 1) {
-            processor->midiCc.addMenuItems(ccMenu, paramIds[i], first);
-        } else if (auto* parameter = state.getParameter(paramIds[i])) {
-            juce::PopupMenu choices;
-            processor->midiCc.addMenuItems(choices, paramIds[i], first);
-            ccMenu.addSubMenu(parameter->getName(64), choices);
+            processor->midiCc.addMenuItems(ccMenu, paramIds[i], firstCc);
+            processor->midiCc.addValueMenuItems(valueMenu, paramIds[i], valueItems[i], firstVal);
+            return;
         }
-    }
+        if (auto* parameter = state.getParameter(paramIds[i])) {
+            juce::PopupMenu choices;
+            processor->midiCc.addMenuItems(choices, paramIds[i], firstCc);
+            ccMenu.addSubMenu(parameter->getName(64), choices);
+            juce::PopupMenu valChoices;
+            processor->midiCc.addValueMenuItems(valChoices, paramIds[i], valueItems[i], firstVal);
+            valueMenu.addSubMenu(parameter->getName(64), valChoices);
+        }
+    });
     menu.addSubMenu("MIDI CC", ccMenu);
+    menu.addSubMenu("Value", valueMenu);
 
     const juce::Component::SafePointer<juce::Component> safeAnchor(&anchor);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&anchor),
                        [processor, ids = std::move(paramIds), locked,
-                        groupIds = std::move(groupParamIds), groupLocked, safeAnchor](int result) {
+                        groupIds = std::move(groupParamIds), groupLocked,
+                        values = std::move(valueItems), safeAnchor](int result) {
         if (safeAnchor == nullptr) return;
+        if (result >= valFirstId) {
+            const auto index = static_cast<size_t>((result - valFirstId) / valItemCount);
+            if (index < ids.size())
+                processor->midiCc.applyValueMenuItem(ids[index], result, values[index],
+                                                     valFirstId + static_cast<int>(index) * valItemCount);
+            return;
+        }
         if (result >= ccFirstId) {
             const auto index = static_cast<size_t>((result - ccFirstId) / ccItemCount);
             if (index < ids.size())
                 processor->midiCc.applyMenuItem(ids[index], result, ccFirstId + static_cast<int>(index) * ccItemCount);
-        } else if (result == 1) {
-            for (const auto& id : ids)
-                processor->setParamLocked(id, !locked);
+            return;
+        }
+        if (result == 1) {
+            std::ranges::for_each(ids, [&](const auto& id) { processor->setParamLocked(id, !locked); });
         } else if (result == 3) {
-            for (const auto& id : groupIds)
-                processor->setParamLocked(id, !groupLocked);
+            std::ranges::for_each(groupIds, [&](const auto& id) { processor->setParamLocked(id, !groupLocked); });
         } else if (result == 2) {
             processor->unlockAllParams();
         } else {
