@@ -24,6 +24,8 @@ jobs:
     if: false
     # macos-14 was retired on 2026-11-02. macos-15 is arm64 and still builds the universal binary.
     runs-on: macos-15
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -59,13 +61,23 @@ jobs:
           python3 scripts/package_notices.py dist
           ditto -c -k dist openEDMFilter-macOS.zip
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: openEDMFilter-macOS
-          path: openEDMFilter-macOS.zip
+      - name: Upload package to source release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "CI build artifacts" || true
+          for attempt in 1 2 3; do
+            gh release upload "$TAG" openEDMFilter-macOS.zip --clobber && exit 0
+            sleep 2
+          done
+          exit 1
 
   windows:
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -89,12 +101,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload preview screenshot
-        if: always()
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: preview-screenshot
           path: docs/screenshots/preview.png
+          retention-days: 1
           if-no-files-found: ignore
 
       - name: Validate with pluginval
@@ -116,14 +129,25 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path dist/* -DestinationPath openEDMFilter-Windows.zip
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: openEDMFilter-Windows
-          path: openEDMFilter-Windows.zip
+      - name: Upload package to source release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "CI build artifacts" || true
+          for attempt in 1 2 3; do
+            gh release upload "$TAG" openEDMFilter-Windows.zip --clobber && exit 0
+            sleep 2
+          done
+          exit 1
 
   linux:
     if: false
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -151,10 +175,18 @@ jobs:
           python3 scripts/package_notices.py dist
           (cd dist && zip -qr ../openEDMFilter-Linux.zip .)
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: openEDMFilter-Linux
-          path: openEDMFilter-Linux.zip
+      - name: Upload package to source release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "CI build artifacts" || true
+          for attempt in 1 2 3; do
+            gh release upload "$TAG" openEDMFilter-Linux.zip --clobber && exit 0
+            sleep 2
+          done
+          exit 1
 
   release:
     # Releases publish to the public -releases repo via ./release.sh.
