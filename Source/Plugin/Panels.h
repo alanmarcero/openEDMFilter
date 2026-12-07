@@ -83,7 +83,6 @@ public:
     explicit SweepPanel(OpenEdmFilterProcessor& processor);
     ~SweepPanel() override;
     void paint(juce::Graphics& g) override;
-    void paintOverChildren(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& event) override;
     void resized() override;
     void refreshMidiCc();

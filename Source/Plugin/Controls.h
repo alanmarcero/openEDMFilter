@@ -15,7 +15,6 @@ public:
     Knob(Apvts& state, const juce::String& parameterId, const juce::String& title, juce::Colour accent);
     ~Knob() override;
     void resized() override;
-    void paintOverChildren(juce::Graphics& g) override;
     void refreshMidiCc(const MidiCcMapping& mapping);
     void mouseDown(const juce::MouseEvent& event) override;
     void bind(Apvts& state, const juce::String& parameterId);
@@ -38,7 +37,6 @@ public:
     Choice(Apvts& state, const juce::String& parameterId, const juce::String& title, juce::Colour accent);
     ~Choice() override;
     void resized() override;
-    void paintOverChildren(juce::Graphics& g) override;
     void refreshMidiCc(const MidiCcMapping& mapping);
     void mouseDown(const juce::MouseEvent& event) override;
     void bind(Apvts& state, const juce::String& parameterId);
@@ -60,7 +58,6 @@ private:
 class FilterTypeMenu : public juce::ComboBox {
 public:
     FilterTypeMenu(Apvts& state, int band, juce::Colour accent);
-    void paintOverChildren(juce::Graphics& g) override;
     void refreshMidiCc(const MidiCcMapping& mapping);
     void mouseDown(const juce::MouseEvent& event) override;
 private:
@@ -80,7 +77,6 @@ public:
            const juce::String& spokenTitle = {});
     ~Toggle() override;
     void resized() override;
-    void paintOverChildren(juce::Graphics& g) override;
     void refreshMidiCc(const MidiCcMapping& mapping);
     void mouseDown(const juce::MouseEvent& event) override;
     void setTooltip(const juce::String& text);
@@ -129,11 +125,7 @@ void drawPanel(juce::Graphics& g, juce::Rectangle<int> area, const juce::String&
 // Draws a small dim caption, used to name groups of controls inside a panel.
 void drawCaption(juce::Graphics& g, juce::Rectangle<int> area, const juce::String& text);
 
-[[nodiscard]] bool isParamLocked(Apvts& state, const juce::String& paramId);
-void drawPadlockBadge(juce::Graphics& g, juce::Rectangle<float> bounds, juce::Colour accent);
 void showParamLockMenu(juce::Component& anchor, Apvts& state, std::vector<juce::String> paramIds,
-                       const juce::String& displayName,
-                       std::vector<juce::String> groupParamIds = {},
-                       const juce::String& groupDisplayName = {});
+                       const juce::String& displayName);
 
 } // namespace openedm::ui

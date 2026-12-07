@@ -55,18 +55,12 @@ Knob::~Knob() {
     removeMouseListener(this);
 }
 
-void Knob::paintOverChildren(juce::Graphics& g) {
-    if (isParamLocked(state_, getComponentID()))
-        drawPadlockBadge(g, { static_cast<float>(getWidth()) - 13.0f,
-                              static_cast<float>(slider_.getY()) + 1.0f, 11.0f, 12.0f }, accent_);
-}
-
 void Knob::refreshMidiCc(const MidiCcMapping& mapping) {
     refreshMidiCcControl(slider_, getComponentID(), state_, mapping);
 }
 
 void Knob::mouseDown(const juce::MouseEvent& event) {
-    if (event.mods.isPopupMenu())
+    if (event.mods.isPopupMenu() || event.mods.isAltDown())
         showParamLockMenu(*this, state_, { getComponentID() }, slider_.getTitle());
 }
 
@@ -102,7 +96,7 @@ void Knob::resized() {
 }
 
 void Choice::LockableComboBox::mouseDown(const juce::MouseEvent& event) {
-    if (event.mods.isPopupMenu())
+    if (event.mods.isPopupMenu() || event.mods.isAltDown())
         return;
     juce::ComboBox::mouseDown(event);
 }
@@ -133,18 +127,12 @@ Choice::~Choice() {
     removeMouseListener(this);
 }
 
-void Choice::paintOverChildren(juce::Graphics& g) {
-    if (isParamLocked(state_, getComponentID()))
-        drawPadlockBadge(g, { static_cast<float>(box_.getRight()) - 30.0f,
-                              static_cast<float>(box_.getY()) + 2.0f, 11.0f, 12.0f }, accent_);
-}
-
 void Choice::refreshMidiCc(const MidiCcMapping& mapping) {
     refreshMidiCcControl(box_, getComponentID(), state_, mapping);
 }
 
 void Choice::mouseDown(const juce::MouseEvent& event) {
-    if (event.mods.isPopupMenu())
+    if (event.mods.isPopupMenu() || event.mods.isAltDown())
         showParamLockMenu(*this, state_, { getComponentID() }, box_.getTitle());
 }
 
@@ -201,20 +189,13 @@ FilterTypeMenu::FilterTypeMenu(Apvts& state, int band, juce::Colour accent)
     sync();
 }
 
-void FilterTypeMenu::paintOverChildren(juce::Graphics& g) {
-    if (isParamLocked(state_, params::bandId(band_, params::kType))
-        || isParamLocked(state_, params::bandId(band_, params::kExtendedType))) {
-        drawPadlockBadge(g, { static_cast<float>(getWidth()) - 30.0f, 2.0f, 11.0f, 12.0f }, accent_);
-    }
-}
-
 void FilterTypeMenu::refreshMidiCc(const MidiCcMapping& mapping) {
     const auto value = [&](const auto& parameter) { return static_cast<int>(mapping.valueFor(parameter.paramID)); };
     setSelectedId(params::effectiveType(value(original_), value(response_)) + 1, juce::dontSendNotification);
 }
 
 void FilterTypeMenu::mouseDown(const juce::MouseEvent& event) {
-    if (event.mods.isPopupMenu()) {
+    if (event.mods.isPopupMenu() || event.mods.isAltDown()) {
         showParamLockMenu(*this, state_,
                           { params::bandId(band_, params::kType), params::bandId(band_, params::kExtendedType) },
                           getName());
@@ -246,18 +227,12 @@ Toggle::~Toggle() {
     removeMouseListener(this);
 }
 
-void Toggle::paintOverChildren(juce::Graphics& g) {
-    if (isParamLocked(state_, getComponentID()))
-        drawPadlockBadge(g, { static_cast<float>(button_.getRight()) - 11.0f,
-                              static_cast<float>(button_.getY()) + 2.0f, 9.0f, 10.0f }, accent_);
-}
-
 void Toggle::refreshMidiCc(const MidiCcMapping& mapping) {
     refreshMidiCcControl(button_, getComponentID(), state_, mapping);
 }
 
 void Toggle::mouseDown(const juce::MouseEvent& event) {
-    if (event.mods.isPopupMenu())
+    if (event.mods.isPopupMenu() || event.mods.isAltDown())
         showParamLockMenu(*this, state_, { getComponentID() }, button_.getTitle());
 }
 
@@ -369,62 +344,24 @@ void drawCaption(juce::Graphics& g, juce::Rectangle<int> area, const juce::Strin
     g.drawText(text.toUpperCase(), area.removeFromTop(16), juce::Justification::centredLeft);
 }
 
-bool isParamLocked(Apvts& state, const juce::String& paramId) {
-    if (auto* processor = dynamic_cast<OpenEdmFilterProcessor*>(&state.processor))
-        return processor->isParamLocked(paramId);
-    return false;
-}
-
-void drawPadlockBadge(juce::Graphics& g, juce::Rectangle<float> bounds, juce::Colour accent) {
-    const auto pill = bounds.expanded(1.0f);
-    g.setColour(theme::kBackground.withAlpha(0.92f));
-    g.fillRoundedRectangle(pill, 2.5f);
-    g.setColour(accent.withAlpha(0.6f));
-    g.drawRoundedRectangle(pill, 2.5f, 1.0f);
-
-    const float bodyW = bounds.getWidth() * 0.72f;
-    const float bodyH = bounds.getHeight() * 0.48f;
-    const float bodyX = bounds.getCentreX() - bodyW * 0.5f;
-    const float bodyY = bounds.getBottom() - bodyH - 1.0f;
-    const float shackleW = bodyW * 0.62f;
-    const float shackleH = bounds.getHeight() * 0.40f;
-    const float shackleX = bounds.getCentreX() - shackleW * 0.5f;
-    const float shackleY = bodyY - shackleH * 0.72f;
-
-    juce::Path shackle;
-    shackle.addArc(shackleX, shackleY, shackleW, shackleH, -juce::MathConstants<float>::halfPi,
-                   juce::MathConstants<float>::halfPi, true);
-    g.setColour(accent);
-    g.strokePath(shackle, juce::PathStrokeType(1.4f));
-    g.fillRoundedRectangle(bodyX, bodyY, bodyW, bodyH, 1.5f);
-}
-
 void showParamLockMenu(juce::Component& anchor, Apvts& state, std::vector<juce::String> paramIds,
-                       const juce::String& displayName,
-                       std::vector<juce::String> groupParamIds,
-                       const juce::String& groupDisplayName) {
+                       const juce::String& /*displayName*/) {
     auto* processor = dynamic_cast<OpenEdmFilterProcessor*>(&state.processor);
     if (processor == nullptr || paramIds.empty())
         return;
 
-    const bool locked = std::ranges::any_of(paramIds, [&](const auto& id) { return processor->isParamLocked(id); });
-    const bool groupLocked = !groupParamIds.empty()
-        && std::ranges::all_of(groupParamIds, [&](const auto& id) { return processor->isParamLocked(id); });
-    juce::String label = displayName;
-    if (label.isEmpty()) {
-        if (auto* param = state.getParameter(paramIds.front()))
-            label = param->getName(64);
-        else
-            label = paramIds.front();
-    }
-
     juce::PopupMenu menu;
-    menu.addItem(1, (locked ? "Unlock " : "Lock ") + label);
-    if (!groupParamIds.empty())
-        menu.addItem(3, (groupLocked ? "Unlock all " : "Lock all ") + groupDisplayName);
-    if (processor->hasAnyLockedParams()) {
-        menu.addSeparator();
-        menu.addItem(2, "Unlock all parameters");
+    if (paramIds.size() == 1) {
+        menu.addItem(1, "Lock Param", true, processor->isParamLocked(paramIds.front()));
+    } else {
+        juce::PopupMenu lockSub;
+        for (size_t i = 0; i < paramIds.size(); ++i) {
+            const auto label = state.getParameter(paramIds[i]) != nullptr
+                                 ? state.getParameter(paramIds[i])->getName(64)
+                                 : paramIds[i];
+            lockSub.addItem(static_cast<int>(i) + 1, label, true, processor->isParamLocked(paramIds[i]));
+        }
+        menu.addSubMenu("Lock Param", lockSub);
     }
 
     constexpr int ccFirstId = 10000;
@@ -456,10 +393,9 @@ void showParamLockMenu(juce::Component& anchor, Apvts& state, std::vector<juce::
 
     const juce::Component::SafePointer<juce::Component> safeAnchor(&anchor);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&anchor),
-                       [processor, ids = std::move(paramIds), locked,
-                        groupIds = std::move(groupParamIds), groupLocked,
+                       [processor, ids = std::move(paramIds),
                         values = std::move(valueItems), safeAnchor](int result) {
-        if (safeAnchor == nullptr) return;
+        if (safeAnchor == nullptr || result <= 0) return;
         if (result >= valFirstId) {
             const auto index = static_cast<size_t>((result - valFirstId) / valItemCount);
             if (index < ids.size())
@@ -473,19 +409,9 @@ void showParamLockMenu(juce::Component& anchor, Apvts& state, std::vector<juce::
                 processor->midiCc.applyMenuItem(ids[index], result, ccFirstId + static_cast<int>(index) * ccItemCount);
             return;
         }
-        if (result == 1) {
-            std::ranges::for_each(ids, [&](const auto& id) { processor->setParamLocked(id, !locked); });
-        } else if (result == 3) {
-            std::ranges::for_each(groupIds, [&](const auto& id) { processor->setParamLocked(id, !groupLocked); });
-        } else if (result == 2) {
-            processor->unlockAllParams();
-        } else {
-            return;
-        }
-        if (auto* top = safeAnchor->getTopLevelComponent())
-            top->repaint();
-        else
-            safeAnchor->repaint();
+        const auto index = static_cast<size_t>(result - 1);
+        if (index < ids.size())
+            processor->setParamLocked(ids[index], !processor->isParamLocked(ids[index]));
     });
 }
 

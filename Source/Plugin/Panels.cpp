@@ -80,7 +80,7 @@ float ResponseView::displayResonance(int band) const {
 }
 
 void ResponseView::mouseDown(const juce::MouseEvent& event) {
-    if (event.mods.isPopupMenu()) {
+    if (event.mods.isPopupMenu() || event.mods.isAltDown()) {
         const int band = std::abs(event.position.x - xForHz(displayCutoff(0)))
                        <= std::abs(event.position.x - xForHz(displayCutoff(1))) ? 0 : 1;
         showParamLockMenu(*this, processor_.parameters,
@@ -412,7 +412,7 @@ SweepSlopeEditor::Handle SweepSlopeEditor::nearestHandle(juce::Point<float> posi
 void SweepSlopeEditor::mouseDown(const juce::MouseEvent& event) {
     const auto settings = processor_.currentSweepSettings();
     const Handle nearest = nearestHandle(event.position, settings);
-    if (event.mods.isPopupMenu()) {
+    if (event.mods.isPopupMenu() || event.mods.isAltDown()) {
         if (const char* id = parameterIdForHandle(nearest)) {
             const auto paramId = params::sweepId(processor_.currentSweepSlot(), id);
             showParamLockMenu(*this, processor_.parameters, { paramId }, {});
@@ -493,7 +493,7 @@ void SweepSlopeEditor::endDrag() {
 }
 
 void SweepSlopeEditor::mouseDoubleClick(const juce::MouseEvent& event) {
-    if (event.mods.isPopupMenu()) return;
+    if (event.mods.isPopupMenu() || event.mods.isAltDown()) return;
     const auto settings = processor_.currentSweepSettings();
     const float distCut = event.position.getDistanceFrom(handlePosition(Handle::CutoffSlope, settings));
     const float distRes = event.position.getDistanceFrom(handlePosition(Handle::ResSlope, settings));
@@ -741,7 +741,7 @@ SweepPanel::~SweepPanel() {
 }
 
 void SweepPanel::mouseDown(const juce::MouseEvent& event) {
-    if (!event.mods.isPopupMenu())
+    if (!(event.mods.isPopupMenu() || event.mods.isAltDown()))
         return;
     if (event.eventComponent == &enabled_) {
         showParamLockMenu(enabled_, processor_.parameters, { params::kSweepEnabled, params::kSweepBypass }, "Auto Sweep");
@@ -751,19 +751,6 @@ void SweepPanel::mouseDown(const juce::MouseEvent& event) {
         if (event.eventComponent == &button) {
             showParamLockMenu(button, processor_.parameters, { params::kSweepSlot }, "Auto Mode");
             return;
-        }
-    }
-}
-
-void SweepPanel::paintOverChildren(juce::Graphics& g) {
-    if (processor_.isParamLocked(params::kSweepEnabled) || processor_.isParamLocked(params::kSweepBypass)) {
-        drawPadlockBadge(g, { static_cast<float>(enabled_.getRight()) - 11.0f,
-                              static_cast<float>(enabled_.getY()) + 2.0f, 9.0f, 10.0f }, theme::kAccentA);
-    }
-    if (processor_.isParamLocked(params::kSweepSlot)) {
-        for (const auto& button : slotButtons_) {
-            drawPadlockBadge(g, { static_cast<float>(button.getRight()) - 11.0f,
-                                  static_cast<float>(button.getY()) + 2.0f, 9.0f, 10.0f }, theme::kAccentA);
         }
     }
 }
@@ -1003,16 +990,11 @@ void StepGrid::refreshMidiCc(const MidiCcMapping& mapping) {
 }
 
 void StepGrid::mouseDown(const juce::MouseEvent& event) {
-    if (event.mods.isPopupMenu()) {
+    if (event.mods.isPopupMenu() || event.mods.isAltDown()) {
         const auto area = getLocalBounds().toFloat().reduced(kStepGridInset);
         const int step = juce::jlimit(0, 15, static_cast<int>((event.position.x - area.getX()) / area.getWidth() * 16.0f));
         auto* param = values_[static_cast<size_t>(step)];
-        std::vector<juce::String> allIds;
-        allIds.reserve(values_.size());
-        for (const auto* stepParam : values_)
-            allIds.push_back(stepParam->paramID);
-        showParamLockMenu(*this, state_, { param->paramID }, param->getName(64),
-                          std::move(allIds), band_ == 0 ? "Filter A steps" : "Filter B steps");
+        showParamLockMenu(*this, state_, { param->paramID }, param->getName(64));
         return;
     }
     lastStep_ = -1;
@@ -1020,7 +1002,7 @@ void StepGrid::mouseDown(const juce::MouseEvent& event) {
 }
 
 void StepGrid::mouseDrag(const juce::MouseEvent& event) {
-    if (event.mods.isPopupMenu()) return;
+    if (event.mods.isPopupMenu() || event.mods.isAltDown()) return;
     const auto area = getLocalBounds().toFloat().reduced(kStepGridInset);
     const float value = juce::jlimit(-1.0f, 1.0f, (area.getCentreY() - event.position.y) / (area.getHeight() * 0.5f));
     const int step = juce::jlimit(0, 15, static_cast<int>((event.position.x - area.getX()) / area.getWidth() * 16.0f));
@@ -1045,7 +1027,7 @@ void StepGrid::mouseUp(const juce::MouseEvent&) {
 }
 
 void StepGrid::mouseDoubleClick(const juce::MouseEvent& event) {
-    if (event.mods.isPopupMenu()) return;
+    if (event.mods.isPopupMenu() || event.mods.isAltDown()) return;
     const auto area = getLocalBounds().toFloat().reduced(kStepGridInset);
     const int step = juce::jlimit(0, 15, static_cast<int>((event.position.x - area.getX()) / area.getWidth() * 16.0f));
     stepAttachments_[static_cast<size_t>(step)]->setValueAsCompleteGesture(0.0f);
@@ -1075,8 +1057,6 @@ void StepGrid::paint(juce::Graphics& g) {
         g.setColour(accent_.withAlpha(step < length ? 0.9f : 0.25f));
         g.fillRect(juce::Rectangle<float>::leftTopRightBottom(left, std::min(top, centre) - 1.0f, left + width - 4.0f,
                                                               std::max(top, centre) + 1.0f));
-        if (isParamLocked(state_, parameter->paramID))
-            drawPadlockBadge(g, { left + (width - 4.0f) * 0.5f - 4.5f, area.getY() + 2.0f, 9.0f, 10.0f }, accent_);
     });
 }
 
