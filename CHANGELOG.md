@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.14.8
+
+- Analog Drift moves the cutoff without jumps and stays within the 0.14 octave the tooltip gives. One drift component jumped 0.067 octave every 2.7 s, and the total reached 0.171 octave.
+- Drive and Ring Mix changes ramp over 10 ms, like Mix and Output. They stepped at the block boundary.
+- The plugin reports a tail while the ladder rings (unlimited while it self-oscillates) and a 3/4 beat tail while Auto Sweep runs, so hosts and offline bounces keep the ring. It reported no tail.
+- The Sub Preserve split sums flat within 0.05 dB from 60 to 240 Hz (it rose 0.50 dB at 60 Hz).
+- Switch parameters restore as fully on or off when a session loads.
+
 ## v1.14.7
 
 - Adds an app icon to the Windows and macOS builds.
