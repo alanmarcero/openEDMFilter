@@ -47,6 +47,9 @@ public:
     [[nodiscard]] static std::complex<double> responseAt(const FilterShape& shape, double cutoffHz,
                                                        double frequencyHz, double sampleRate) noexcept;
 
+    // The ladder self-oscillates when this feedback is 4 or more.
+    [[nodiscard]] static float ladderFeedback(const FilterShape& shape) noexcept;
+
 private:
     struct LadderState {
         std::array<float, 4> s{};

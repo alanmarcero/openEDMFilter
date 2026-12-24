@@ -709,6 +709,15 @@ TEST_CASE("All 96 factory presets load and report valid program names", "[plugin
     });
 }
 
+TEST_CASE("The reported tail covers a resonant ladder and is infinite while it self-oscillates", "[plugin]") {
+    OpenEdmFilterProcessor processor;
+    set(processor, "a_cutoff", 100.0f);
+    set(processor, "a_reso", 0.95f);
+    REQUIRE(processor.getTailLengthSeconds() >= 0.4);
+    set(processor, "a_reso", 1.0f);
+    REQUIRE(std::isinf(processor.getTailLengthSeconds()));
+}
+
 TEST_CASE("Approved routing and modulation controls are automatable and recalled", "[approved][plugin]") {
     OpenEdmFilterProcessor processor;
     REQUIRE(processor.acceptsMidi());

@@ -91,6 +91,24 @@ std::array<float, FilterEngine::kNumBands> FilterEngine::currentLaneCutoffs(int 
     return displayedCutoffs_[lane == 1 ? 1 : 0];
 }
 
+double FilterEngine::tailSeconds(const EngineSettings& settings, double bpm) noexcept {
+    if (settings.bypassed)
+        return 0.0;
+    // A 4-pole ladder decays at (1 - k^0.25 cos 45 deg) x cutoff rad/s. Modulation can move the cutoff to 20 Hz.
+    const auto ladderTail = [](const BandSettings& band) {
+        const float k = band.shape.enabled ? MultiModeFilter::ladderFeedback(band.shape) : 0.0f;
+        if (k >= 4.0f)
+            return std::numeric_limits<double>::infinity();
+        if (k <= 0.0f)
+            return 0.0;
+        const double decayPerSecond = (1.0 - std::sqrt(std::sqrt(k)) * std::numbers::sqrt2 * 0.5) * 2.0 * std::numbers::pi * 20.0;
+        return std::log(1000.0) / decayPerSecond;
+    };
+    // The stutter replays up to 3/4 of a beat.
+    const double stutterTail = settings.sweep.enabled && bpm > 0.0 ? 45.0 / bpm : 0.0;
+    return std::max({ ladderTail(settings.bands[0]), ladderTail(settings.bands[1]), stutterTail });
+}
+
 void FilterEngine::process(const EngineSettings& settings, const Transport& transport,
                            float* const* channels, int numChannels, int numSamples,
                            float* const* sidechain, int sidechainChannels) noexcept {

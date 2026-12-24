@@ -272,6 +272,10 @@ juce::AudioProcessorParameter* OpenEdmFilterProcessor::getBypassParameter() cons
     return parameters.getParameter(params::kMasterBypass);
 }
 
+double OpenEdmFilterProcessor::getTailLengthSeconds() const {
+    return core::FilterEngine::tailSeconds(currentEngineSettings(), displayBpm.load());
+}
+
 void OpenEdmFilterProcessor::updatePeakMeter(std::atomic<float>& meter, float peak) noexcept {
     // A failed exchange reloads the current value, so a reset by the editor is never lost.
     float held = meter.load(std::memory_order_relaxed);

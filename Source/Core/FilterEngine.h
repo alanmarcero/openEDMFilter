@@ -103,6 +103,8 @@ public:
     [[nodiscard]] std::array<float, kNumBands> currentResonances() const noexcept { return resonances_; }
     [[nodiscard]] float currentBeatPhase() const noexcept { return static_cast<float>(glitchBeatPhase_); }
     [[nodiscard]] float currentSweepPhase() const noexcept { return static_cast<float>(sweep_.phase()); }
+    // Seconds of output after the input stops. It is infinite while a ladder self-oscillates.
+    [[nodiscard]] static double tailSeconds(const EngineSettings& settings, double bpm) noexcept;
 
 private:
     double sampleRate_ = 88200.0; // the oversampled rate

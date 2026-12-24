@@ -31,7 +31,9 @@ struct StageDesign {
     std::array<float, 4> mix; // input, low, normalized band, high
 };
 
-float ladderFeedbackFor(const FilterShape& shape) noexcept {
+} // namespace
+
+float MultiModeFilter::ladderFeedback(const FilterShape& shape) noexcept {
     const bool usesLadder = shape.type == FilterType::LowPass
         || shape.type == FilterType::HighPass
         || shape.type == FilterType::BandPass;
@@ -42,6 +44,8 @@ float ladderFeedbackFor(const FilterShape& shape) noexcept {
     return r * (1.75f + 2.45f * r * r * r) * widthTrim;
 }
 
+namespace {
+
 StageDesign designStages(const FilterShape& shape) noexcept {
     const int slopeIndex = std::clamp(static_cast<int>(shape.slope), 0, 3);
     const int count = 1 << slopeIndex;
@@ -50,7 +54,7 @@ StageDesign designStages(const FilterShape& shape) noexcept {
     const bool isLpHp = shape.type == FilterType::LowPass || shape.type == FilterType::HighPass;
     const bool shelf = shape.type == FilterType::LowShelf || shape.type == FilterType::HighShelf;
 
-    StageDesign design{ count, {}, ladderFeedbackFor(shape), {} };
+    StageDesign design{ count, {}, MultiModeFilter::ladderFeedback(shape), {} };
     std::ranges::for_each(std::views::iota(0, count), [&](int stage) {
         const double angle = (2.0 * stage + 1.0) * std::numbers::pi / (4.0 * count);
         const float sinAngle = static_cast<float>(std::sin(angle));
