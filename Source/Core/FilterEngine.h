@@ -149,6 +149,7 @@ private:
     float ringMix_ = 0.0f;
     float inputGain_ = 1.0f;
     double driftPhase_ = 0.0;
+    double driftPartialPhase_ = 0.0;
     std::array<std::array<SvfState, 2>, 2> subLpStates_{};
     std::array<std::array<SvfState, 2>, 2> subHpStates_{};
     std::array<SvfState, 2> routingAllpass_{};

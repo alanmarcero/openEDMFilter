@@ -60,6 +60,7 @@ void FilterEngine::reset() noexcept {
     glitchMix_ = 0.0f;
     inputGain_ = 1.0f;
     driftPhase_ = 0.0;
+    driftPartialPhase_ = 0.0;
     subLpStates_ = {};
     subHpStates_ = {};
     routingAllpass_ = {};
@@ -244,11 +245,14 @@ void FilterEngine::process(const EngineSettings& settings, const Transport& tran
             const double nextFmPhase = fmPhase_ + fmInc;
             const double nextRingPhase = ringPhase_ + ringInc;
             const double nextDriftPhase = driftPhase_ + driftInc;
+            const double nextDriftPartialPhase = driftPartialPhase_ + 2.31 * driftInc;
             fmPhase_ = nextFmPhase - std::floor(nextFmPhase);
             ringPhase_ = nextRingPhase - std::floor(nextRingPhase);
             driftPhase_ = nextDriftPhase - std::floor(nextDriftPhase);
+            driftPartialPhase_ = nextDriftPartialPhase - std::floor(nextDriftPartialPhase);
+            // The partial wraps on its own phase, so it never jumps. Dividing by the 1.35 peak keeps Drift within 0.14 octave.
             const float driftOct = hasDrift
-                ? settings.analogDrift * 0.14f * static_cast<float>(std::sin(kTwoPi * driftPhase_) + 0.35 * std::cos(kTwoPi * driftPhase_ * 2.31))
+                ? settings.analogDrift * (0.14f / 1.35f) * static_cast<float>(std::sin(kTwoPi * driftPhase_) + 0.35 * std::cos(kTwoPi * driftPartialPhase_))
                 : 0.0f;
             const float spreadOct = settings.stereoSpread * 1.25f;
             const double sweepPhase = sweep_.nextPhase(sweepIncrement);

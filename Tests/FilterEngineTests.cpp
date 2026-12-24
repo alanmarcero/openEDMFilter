@@ -79,6 +79,39 @@ TEST_CASE("Engine master bypass returns the delayed dry signal at unity gain", "
     requireDelayedCopy(runEngine(settings, input), input);
 }
 
+TEST_CASE("Analog Drift glides a self-oscillating cutoff and stays within 0.14 octave", "[engine]") {
+    // Rising zero crossings of the self-oscillating ladder, interpolated between samples, give its period cycle by cycle.
+    const auto periods = [](float drift) {
+        EngineSettings settings = transparentSettings();
+        settings.bands[0].shape = FilterShape{ true, FilterType::LowPass, FilterSlope::Slope24dB, 1.0f, 0.2f };
+        settings.analogDrift = drift;
+        std::vector<float> samples(static_cast<size_t>(kSampleRate * 6.0), 0.0f);
+        samples[0] = 0.5f;
+        const auto output = runEngine(settings, samples);
+        std::vector<double> result;
+        double last = -1.0;
+        for (size_t i = static_cast<size_t>(kSampleRate * 0.2); i < output.size(); ++i) {
+            if (output[i - 1] >= 0.0f || output[i] < 0.0f)
+                continue;
+            const double crossing = static_cast<double>(i - 1) + output[i - 1] / (output[i - 1] - output[i]);
+            if (last >= 0.0)
+                result.push_back(crossing - last);
+            last = crossing;
+        }
+        return result;
+    };
+    const auto steady = periods(0.0f), drifting = periods(1.0f);
+    const double steadyPeriod = std::accumulate(steady.begin(), steady.end(), 0.0) / static_cast<double>(steady.size());
+    double jump = 0.0, excursion = 0.0;
+    for (size_t k = 1; k < drifting.size(); ++k)
+        jump = std::max(jump, std::abs(drifting[k] / drifting[k - 1] - 1.0));
+    for (const double period : drifting)
+        excursion = std::max(excursion, std::abs(std::log2(steadyPeriod / period)));
+    CAPTURE(steadyPeriod, jump, excursion);
+    REQUIRE(jump < 0.005);
+    REQUIRE(excursion < 0.145);
+}
+
 TEST_CASE("Engine output gain scales the signal", "[engine]") {
     EngineSettings settings = transparentSettings();
     settings.outputGain = 0.5f;
