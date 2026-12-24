@@ -568,6 +568,37 @@ TEST_CASE("Sub preserve LR4 crossover sums flat through the crossover band", "[e
     REQUIRE_THAT(gainAtHz(240.0), WithinAbs(1.0f, 0.05f));
 }
 
+TEST_CASE("Ring Mix and Drive glide to a new value instead of stepping at the block boundary", "[engine][smoothing]") {
+    // RMS change in the 2 ms after the new value reaches the output, relative to the settled change.
+    const auto onsetRatio = [](void (*raise)(EngineSettings&)) {
+        const auto render = [&](bool raised) {
+            auto settings = transparentSettings();
+            settings.ringFrequencyHz = 1000.0f;
+            auto samples = sine(200.0, 9600);
+            FilterEngine engine;
+            engine.prepare(kSampleRate);
+            float* first[] { samples.data() };
+            engine.process(settings, {}, first, 1, 4800);
+            if (raised) raise(settings);
+            float* second[] { samples.data() + 4800 };
+            engine.process(settings, {}, second, 1, 4800);
+            return samples;
+        };
+        const auto unchanged = render(false);
+        const auto changed = render(true);
+        const auto differenceRms = [&](size_t start, size_t count) {
+            float sum = 0.0f;
+            std::ranges::for_each(std::views::iota(start, start + count), [&](size_t i) {
+                sum += (changed[i] - unchanged[i]) * (changed[i] - unchanged[i]);
+            });
+            return std::sqrt(sum / static_cast<float>(count));
+        };
+        return differenceRms(size_t{ 4800 + FilterEngine::kLatencySamples }, 96) / differenceRms(7200, 2400);
+    };
+    REQUIRE(onsetRatio([](EngineSettings& settings) { settings.ringMix = 1.0f; }) < 0.3f);
+    REQUIRE(onsetRatio([](EngineSettings& settings) { settings.drive = 1.0f; }) < 0.3f);
+}
+
 TEST_CASE("Sidechain envelope attack and release match the main envelope timing", "[engine][sidechain]") {
     const auto cutoffAfter = [](bool sidechainFeed) {
         auto settings = transparentSettings();

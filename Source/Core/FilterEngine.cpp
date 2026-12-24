@@ -131,6 +131,8 @@ void FilterEngine::process(const EngineSettings& settings, const Transport& tran
         stereoAngle_ = settings.stereoMode == StereoMode::MidSide && channelCount == 2
             ? std::numbers::pi_v<float> * 0.25f : 0.0f;
         mix_ = settings.bypassed ? 0.0f : settings.mix;
+        drive_ = settings.drive;
+        ringMix_ = settings.ringMix;
         outputGain_ = settings.bypassed ? 1.0f : settings.outputGain;
         inputGain_ = settings.bypassed ? 1.0f : settings.inputGain;
         const float progress = AutoSweep::progressAt(settings.sweep.mode, settings.sweep.bars, sweep_.phase());
@@ -179,7 +181,7 @@ void FilterEngine::process(const EngineSettings& settings, const Transport& tran
     const float ceiling = (settings.limiterEnabled && !settings.bypassed)
         ? settings.ceiling
         : std::numeric_limits<float>::infinity();
-    const bool hasRingMod = settings.ringMix > 1.0e-5f;
+    const bool hasRingMod = settings.ringMix > 1.0e-5f || ringMix_ > 1.0e-5f;
     const bool hasDrift = settings.analogDrift > 1.0e-5f;
     const double fmInc = settings.fmRateHz / sampleRate_;
     const double ringInc = settings.ringFrequencyHz / sampleRate_;
@@ -351,12 +353,14 @@ void FilterEngine::process(const EngineSettings& settings, const Transport& tran
                                                  kMinCrushRateHz, static_cast<float>(sampleRate_));
             mix_ = targetMix + parameterSmoothing_ * (mix_ - targetMix);
             outputGain_ = targetOutputGain + parameterSmoothing_ * (outputGain_ - targetOutputGain);
+            drive_ = settings.drive + parameterSmoothing_ * (drive_ - settings.drive);
+            ringMix_ = settings.ringMix + parameterSmoothing_ * (ringMix_ - settings.ringMix);
 
             const float targetRouting = settings.parallel ? 1.0f : 0.0f;
             routingMix_ = targetRouting + parameterSmoothing_ * (routingMix_ - targetRouting);
             parallelBlend_ = settings.parallelBlend + parameterSmoothing_ * (parallelBlend_ - settings.parallelBlend);
             const auto colour = [&](int channel, float signal, Placement placement) {
-                const float drive = settings.drivePlacement == placement ? settings.drive : 0.0f;
+                const float drive = settings.drivePlacement == placement ? drive_ : 0.0f;
                 const float driven = saturators_[static_cast<size_t>(channel)].process(channel, signal, drive);
                 if (settings.crushPlacement != placement || crushMix_ <= 0.0f) return driven;
                 const float crushed = crusher_.process(channel, driven, crushRateHz, settings.crushBits, sampleRate_);
@@ -420,7 +424,7 @@ void FilterEngine::process(const EngineSettings& settings, const Transport& tran
                     const float modulated = ringMod_.process(channel, postColoured, ringPhase_,
                                                              settings.ringFrequencyHz, sampleRate_, hostRate,
                                                              RingMode::BandLimited);
-                    ringModulated = postColoured + settings.ringMix * (modulated - postColoured);
+                    ringModulated = postColoured + ringMix_ * (modulated - postColoured);
                 }
                 float glitched = ringModulated;
                 if (glitchMix_ > 1.0e-5f || settings.sweep.enabled) {

@@ -143,6 +143,8 @@ private:
     double ringPhase_ = 0.0;
     float mix_ = 1.0f;
     float outputGain_ = 1.0f;
+    float drive_ = 0.0f;
+    float ringMix_ = 0.0f;
     float inputGain_ = 1.0f;
     double driftPhase_ = 0.0;
     std::array<std::array<SvfState, 2>, 2> subLpStates_{};
