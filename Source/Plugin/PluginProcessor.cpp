@@ -688,6 +688,10 @@ void OpenEdmFilterProcessor::setStateInformation(const void* data, int sizeInByt
     const juce::String programName = openedm::presets::factoryPresets()[static_cast<size_t>(currentProgram_.load())].name;
     setPreset(state.getProperty("presetName", programName).toString(), static_cast<bool>(state.getProperty("presetEdited", true)));
     parameters.replaceState(state);
+    // replaceState skips a bool whose snapped value already matches, so a raw host value such as 0.6 stays.
+    for (auto* parameter : getParameters())
+        if (dynamic_cast<juce::AudioParameterBool*>(parameter) != nullptr && parameter->getValue() != std::round(parameter->getValue()))
+            parameter->setValue(std::round(parameter->getValue()));
     const int width = static_cast<int>(state.getProperty("editorWidth", 0));
     const int height = static_cast<int>(state.getProperty("editorHeight", 0));
     if (width >= kMinEditorWidth && width <= kMaxEditorWidth)

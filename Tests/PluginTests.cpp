@@ -56,7 +56,9 @@ TEST_CASE("Host automation selects independent sweep slots and recalls all four"
     juce::MemoryBlock saved;
     processor.getStateInformation(saved);
     OpenEdmFilterProcessor restored;
+    restored.parameters.getParameter("limiter")->setValueNotifyingHost(0.6f);
     restored.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    REQUIRE(restored.parameters.getParameter("limiter")->getValue() == 1.0f);
     REQUIRE_THAT(restored.currentSweepSettings().cutoffStartHz, WithinAbs(400.0f, 0.01f));
     for (int slot = 0; slot < 4; ++slot) {
         set(restored, "sweep_slot", static_cast<float>(slot));
