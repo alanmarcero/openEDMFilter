@@ -173,7 +173,7 @@ void FilterEngine::process(const EngineSettings& settings, const Transport& tran
     if (hasSubPreserve) {
         const float g = static_cast<float>(std::tan(std::numbers::pi
             * std::clamp(settings.subPreserveHz, 20.0f, 250.0f) / sampleRate_));
-        subCoeffs = { makeSvfCoefficientsDamped(g, 1.847759065f), makeSvfCoefficientsDamped(g, 0.7653668647f) };
+        subCoeffs = { makeSvfCoefficientsDamped(g, std::numbers::sqrt2_v<float>), makeSvfCoefficientsDamped(g, std::numbers::sqrt2_v<float>) };
     }
     // With the limiter off or engine bypassed, both limiters still run with no ceiling, so latency does not change.
     const float ceiling = (settings.limiterEnabled && !settings.bypassed)

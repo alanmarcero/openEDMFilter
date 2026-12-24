@@ -552,7 +552,7 @@ TEST_CASE("Engine true-peak guard keeps inter-sample peaks under the ceiling aft
     REQUIRE(maxMidpoint <= 0.52f);
 }
 
-TEST_CASE("Sub preserve LR4 crossover has no phase-cancellation notch in the crossover band", "[engine][sub]") {
+TEST_CASE("Sub preserve LR4 crossover sums flat through the crossover band", "[engine][sub]") {
     auto settings = transparentSettings();
     settings.bands[0].shape = FilterShape{ true, FilterType::LowPass, FilterSlope::Slope24dB, 0.0f, 0.5f };
     settings.bands[0].cutoffHz = 900.0f;
@@ -561,9 +561,11 @@ TEST_CASE("Sub preserve LR4 crossover has no phase-cancellation notch in the cro
         const auto input = sine(hz, kNumSamples);
         return settledRms(runEngine(settings, input)) / settledRms(input);
     };
-    REQUIRE(gainAtHz(60.0) > 0.85f);
-    REQUIRE(gainAtHz(120.0) > 0.8f);
-    REQUIRE(gainAtHz(180.0) > 0.7f);
+    REQUIRE_THAT(gainAtHz(60.0), WithinAbs(1.0f, 0.05f));
+    REQUIRE_THAT(gainAtHz(90.0), WithinAbs(1.0f, 0.05f));
+    REQUIRE_THAT(gainAtHz(120.0), WithinAbs(1.0f, 0.05f));
+    REQUIRE_THAT(gainAtHz(160.0), WithinAbs(1.0f, 0.05f));
+    REQUIRE_THAT(gainAtHz(240.0), WithinAbs(1.0f, 0.05f));
 }
 
 TEST_CASE("Sidechain envelope attack and release match the main envelope timing", "[engine][sidechain]") {
