@@ -324,7 +324,9 @@ void LevelMeter::paint(juce::Graphics& g) {
     g.fillRect(bar.withTop(bar.getBottom() - heightFor(held_) - 1.0f).withHeight(2.0f));
 }
 
-void LevelMeter::mouseDown(const juce::MouseEvent&) {
+void LevelMeter::mouseDown(const juce::MouseEvent& event) {
+    if (event.mods.isPopupMenu() || event.mods.isAltDown())
+        return;
     isClipped_ = false;
     repaint();
 }

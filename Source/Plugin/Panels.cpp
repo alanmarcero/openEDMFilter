@@ -1253,12 +1253,12 @@ EffectsPanel::EffectsPanel(OpenEdmFilterProcessor& processor)
       inputGain_(processor.parameters, params::kInputGain, "Gain", theme::kAccentOut),
       subPreserve_(processor.parameters, params::kSubPreserve, "Sub Keep", theme::kAccentOut),
       drive_(processor.parameters, params::kDrive, "Amount", theme::kAccentFx),
-      drivePosition_(processor.parameters, params::kDrivePosition, "Drive Pos", theme::kAccentFx),
+      drivePosition_(processor.parameters, params::kDrivePosition, "Pos", theme::kAccentFx),
       analogDrift_(processor.parameters, params::kAnalogDrift, "Drift", theme::kAccentFx),
       crushRate_(processor.parameters, params::kCrushRate, "Rate", theme::kAccentFx),
       crushBits_(processor.parameters, params::kCrushBits, "Bits", theme::kAccentFx),
       crushMix_(processor.parameters, params::kCrushMix, "Mix", theme::kAccentFx),
-      crushPosition_(processor.parameters, params::kCrushPosition, "Crush Pos", theme::kAccentFx),
+      crushPosition_(processor.parameters, params::kCrushPosition, "Pos", theme::kAccentFx),
       crushLink_(processor.parameters, params::kCrushLink, "LINK A", theme::kAccentFx, "Link crush rate to Filter A"),
       ringFrequency_(processor.parameters, params::kRingFrequency, "Freq", theme::kAccentFx),
       ringMix_(processor.parameters, params::kRingMix, "Mix", theme::kAccentFx),
@@ -1313,7 +1313,7 @@ void EffectsPanel::timerCallback() {
         if (control == &ceiling_ && !isLimiting)
             ownHint = "Turn on LIMIT to use the ceiling.";
         else if (control == &drivePosition_ && isDriveOff)
-            ownHint = "Turn up Drive Amount to use Drive Pos.";
+            ownHint = "Turn up Drive Amount to use Pos.";
         else if (isCrushOff && (control == &crushRate_ || control == &crushBits_
                                 || control == &crushPosition_ || control == &crushLink_))
             ownHint = "Turn up Crush Mix or enable Sweep Crush to use this control.";

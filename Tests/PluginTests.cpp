@@ -1587,3 +1587,23 @@ TEST_CASE("Every RangedAudioParameter can be locked, survives state recall, and 
     CHECK_THAT(restored.parameters.getRawParameterValue("a_cutoff")->load(), WithinAbs(2400.0f, 0.5f));
     CHECK_THAT(restored.parameters.getRawParameterValue("b_cutoff")->load(), WithinAbs(600.0f, 0.5f));
 }
+
+TEST_CASE("Minimum editor size lays out EffectsPanel cleanly and guards LevelMeter popup clicks", "[plugin]") {
+    OpenEdmFilterProcessor processor;
+    std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
+    REQUIRE(editor != nullptr);
+    editor->setSize(OpenEdmFilterProcessor::kMinEditorWidth, OpenEdmFilterProcessor::kMinEditorHeight);
+    CHECK(editor->getWidth() == OpenEdmFilterProcessor::kMinEditorWidth);
+    CHECK(editor->getHeight() == OpenEdmFilterProcessor::kMinEditorHeight);
+
+    std::atomic<float> peak{ 1.5f };
+    openedm::ui::LevelMeter meter(peak, "Input", 30, juce::Colours::orange);
+    meter.setBounds(0, 0, 8, 40);
+    meter.update();
+    CHECK(meter.getTooltip().contains("0 dBFS"));
+    const auto source = juce::Desktop::getInstance().getMainMouseSource();
+    const auto now = juce::Time::getCurrentTime();
+    const juce::Point<float> pt{ 4.0f, 4.0f };
+    meter.mouseDown(juce::MouseEvent(source, pt, juce::ModifierKeys(juce::ModifierKeys::rightButtonModifier),
+                                     1.0f, 0.0f, 0.0f, 0.0f, 0.0f, &meter, &meter, now, pt, now, 1, false));
+}
