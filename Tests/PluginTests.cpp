@@ -1110,7 +1110,11 @@ TEST_CASE("Auto Sweep dims the cutoff and resonance it drives and says why", "[p
     set(processor, "sweep_target", 1.0f);
     timer.timerCallback();
     CHECK_THAT(cutoffA->getAlpha(), WithinAbs(1.0f, 1e-6f));
-    CHECK(tooltipOf(cutoffA).isEmpty());
+    CHECK_FALSE(tooltipOf(cutoffA).contains("AUTO SWEEP"));
+    CHECK(tooltipOf(cutoffA).isNotEmpty());
+    auto* cutoffSliderA = dynamic_cast<juce::Slider*>(cutoffA->getChildComponent(0));
+    REQUIRE(cutoffSliderA != nullptr);
+    CHECK(cutoffSliderA->isDoubleClickReturnEnabled());
     CHECK_THAT(cutoffB->getAlpha(), WithinAbs(openedm::theme::kInactiveAlpha, 1e-6f));
 
     set(processor, "sweep_on", 0.0f);

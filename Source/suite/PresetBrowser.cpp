@@ -12,7 +12,9 @@ PresetBrowser::PresetBrowser(PresetStore& store, Factory factory, Colours colour
     : store_(store), factory_(std::move(factory)), colours_(colours) {
     search_.setComponentID("presetSearch");
     search_.setTitle("Search presets");
+    search_.setJustification(juce::Justification::centredLeft);
     search_.setTextToShowWhenEmpty("Search presets", colours_.dim);
+    search_.setTooltip("Filter factory and user presets by name.");
     search_.setColour(juce::TextEditor::backgroundColourId, colours_.panel);
     search_.setColour(juce::TextEditor::textColourId, colours_.text);
     search_.setColour(juce::TextEditor::outlineColourId, colours_.edge);
@@ -20,22 +22,25 @@ PresetBrowser::PresetBrowser(PresetStore& store, Factory factory, Colours colour
 
     name_.setComponentID("presetName");
     name_.setTitle("Preset name");
+    name_.setJustification(juce::Justification::centredLeft);
     name_.setTextToShowWhenEmpty("Preset name", colours_.dim);
+    name_.setTooltip("Preset name for saving or renaming a user preset.");
     name_.setColour(juce::TextEditor::backgroundColourId, colours_.panel);
     name_.setColour(juce::TextEditor::textColourId, colours_.text);
     name_.setColour(juce::TextEditor::outlineColourId, colours_.edge);
     name_.onTextChange = [this] { disarm(); };
 
-    const auto styleButton = [this](juce::TextButton& button, const juce::String& id, const juce::String& title) {
+    const auto styleButton = [this](juce::TextButton& button, const juce::String& id, const juce::String& title, const juce::String& tip) {
         button.setComponentID(id);
         button.setTitle(title);
+        button.setTooltip(tip);
         button.setColour(juce::TextButton::buttonOnColourId, colours_.accent);
         addAndMakeVisible(button);
     };
-    styleButton(save_, "presetSave", "Save preset");
-    styleButton(rename_, "presetRename", "Rename preset");
-    styleButton(remove_, "presetDelete", "Delete preset");
-    styleButton(favorite_, "presetFavorite", "Favorite preset");
+    styleButton(save_, "presetSave", "Save preset", "Save the current sound as a user preset.");
+    styleButton(rename_, "presetRename", "Rename preset", "Rename the selected user preset.");
+    styleButton(remove_, "presetDelete", "Delete preset", "Delete the selected user preset.");
+    styleButton(favorite_, "presetFavorite", "Favorite preset", "Mark or unmark the selected preset as a favorite.");
     save_.onClick = [this] {
         const auto presetName = name_.getText().trim();
         if (presetName.isEmpty() || captureState == nullptr)
@@ -252,6 +257,8 @@ void PresetBrowser::paintListBoxItem(int rowNumber, juce::Graphics& g, int width
 }
 
 void PresetBrowser::listBoxItemClicked(int row, const juce::MouseEvent& event) {
+    if (event.mods.isPopupMenu() || event.mods.isAltDown())
+        return;
     if (row < 0 || row >= static_cast<int>(rows_.size()))
         return;
     if (event.x < kStarWidth) {

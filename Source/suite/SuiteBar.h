@@ -1,5 +1,6 @@
 #pragma once
 
+#include "MidiCcControls.h"
 #include <functional>
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -25,13 +26,13 @@ public:
     void resized() override;
 
 private:
-    juce::TextButton undo_{ "UNDO" };
-    juce::TextButton redo_{ "REDO" };
-    juce::TextButton slotA_{ "A" };
-    juce::TextButton slotB_{ "B" };
-    juce::TextButton copyAToB_{ "A>B" };
-    juce::TextButton copyBToA_{ "B>A" };
-    juce::TextButton presets_{ "PRESETS" };
+    ParameterContextControl<juce::TextButton> undo_{ "UNDO" };
+    ParameterContextControl<juce::TextButton> redo_{ "REDO" };
+    ParameterContextControl<juce::TextButton> slotA_{ "A" };
+    ParameterContextControl<juce::TextButton> slotB_{ "B" };
+    ParameterContextControl<juce::TextButton> copyAToB_{ "A>B" };
+    ParameterContextControl<juce::TextButton> copyBToA_{ "B>A" };
+    ParameterContextControl<juce::TextButton> presets_{ "PRESETS" };
 };
 
 } // namespace suite

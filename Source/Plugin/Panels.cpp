@@ -45,13 +45,55 @@ ResponseView::ResponseView(OpenEdmFilterProcessor& processor)
     startTimerHz(kRefreshHz);
 }
 
+ResponseView::~ResponseView() {
+    stopTimer();
+    endDrag();
+}
+
+void ResponseView::endDrag() {
+    if (dragCutoff_ == nullptr)
+        return;
+    dragCutoff_->endChangeGesture();
+    dragResonance_->endChangeGesture();
+    dragCutoff_ = nullptr;
+    dragResonance_ = nullptr;
+}
+
 juce::Rectangle<float> ResponseView::plotArea() const {
     return getLocalBounds().toFloat().reduced(14.0f, 12.0f);
 }
 
 float ResponseView::xForHz(double hz) const {
     const auto plot = plotArea();
-    return plot.getX() + plot.getWidth() * static_cast<float>(std::log(hz / kMinHz) / std::log(kMaxHz / kMinHz));
+    const double clamped = std::clamp(std::isfinite(hz) ? hz : kMinHz, kMinHz, kMaxHz);
+    return plot.getX() + plot.getWidth() * static_cast<float>(std::log(clamped / kMinHz) / std::log(kMaxHz / kMinHz));
+}
+
+juce::Point<float> ResponseView::markerPosition(int band) const {
+    const auto plot = plotArea();
+    const auto value = [&](int b, const char* suffix) {
+        return processor_.midiCc.valueFor(params::bandId(b, suffix));
+    };
+    const auto shapeFor = [&](int b) {
+        return core::FilterShape{ value(b, params::kBypass) < 0.5f,
+                                  static_cast<core::FilterType>(params::effectiveType(static_cast<int>(value(b, params::kType)),
+                                      static_cast<int>(value(b, params::kExtendedType)))),
+                                  static_cast<core::FilterSlope>(static_cast<int>(value(b, params::kSlope))),
+                                  displayResonance(b), value(b, params::kWidth) };
+    };
+    const double hostRate = processor_.getSampleRate() > 0.0 ? processor_.getSampleRate() : kFallbackSampleRate;
+    const double filterRate = hostRate * core::Oversampler::kFactor;
+    const double cutA = std::clamp(displayCutoff(0), kMinHz, kMaxHz);
+    const double cutB = std::clamp(displayCutoff(1), kMinHz, kMaxHz);
+    const double cutoff = band == 0 ? cutA : cutB;
+    const bool parallel = processor_.midiCc.valueFor("routing") > 0.5f;
+    const double blend = processor_.midiCc.valueFor("parallel_blend");
+    const auto a = core::MultiModeFilter::responseAt(shapeFor(0), cutA, cutoff, filterRate);
+    const auto b = core::MultiModeFilter::responseAt(shapeFor(1), cutB, cutoff, filterRate);
+    const double mag = std::abs(parallel ? a + blend * (b - a) : a * b);
+    const auto db = static_cast<float>(juce::Decibels::gainToDecibels(mag, static_cast<double>(kMinDb)));
+    const float y = juce::jmap(juce::jlimit(kMinDb, kMaxDb, db), kMaxDb, kMinDb, plot.getY(), plot.getBottom());
+    return { xForHz(cutoff), y };
 }
 
 // Before the first processed block there is no modulated cutoff yet, so show the sweep or knob value.
@@ -80,9 +122,9 @@ float ResponseView::displayResonance(int band) const {
 }
 
 void ResponseView::mouseDown(const juce::MouseEvent& event) {
+    const auto distanceTo = [&](int band) { return event.position.getDistanceFrom(markerPosition(band)); };
     if (event.mods.isPopupMenu() || event.mods.isAltDown()) {
-        const int band = std::abs(event.position.x - xForHz(displayCutoff(0)))
-                       <= std::abs(event.position.x - xForHz(displayCutoff(1))) ? 0 : 1;
+        const int band = distanceTo(0) <= distanceTo(1) ? 0 : 1;
         showParamLockMenu(*this, processor_.parameters,
                           { params::bandId(band, params::kCutoff), params::bandId(band, params::kResonance) },
                           band == 0 ? "Filter A cutoff and resonance" : "Filter B cutoff and resonance");
@@ -99,7 +141,6 @@ void ResponseView::mouseDown(const juce::MouseEvent& event) {
     if (!isFree(0) && !isFree(1))
         return;
     const auto isActiveFree = [&](int band) { return isFree(band) && !isBypassed(band); };
-    const auto distanceTo = [&](int band) { return std::abs(event.position.x - xForHz(displayCutoff(band))); };
     int band = 0;
     if (isActiveFree(0) && isActiveFree(1))
         band = distanceTo(0) <= distanceTo(1) ? 0 : 1;
@@ -132,13 +173,7 @@ void ResponseView::mouseDrag(const juce::MouseEvent& event) {
 }
 
 void ResponseView::mouseUp(const juce::MouseEvent&) {
-    if (dragCutoff_ == nullptr) {
-        return;
-    }
-    dragCutoff_->endChangeGesture();
-    dragResonance_->endChangeGesture();
-    dragCutoff_ = nullptr;
-    dragResonance_ = nullptr;
+    endDrag();
 }
 
 std::vector<float> ResponseView::labelledDecibels(juce::Rectangle<float> plot, const std::array<juce::Rectangle<float>, 2>& readouts) {
@@ -255,50 +290,54 @@ void ResponseView::paint(juce::Graphics& g) {
                    juce::Rectangle<float>(plot.getX() + 3.0f, y + 1.0f, 52.0f, 13.0f), juce::Justification::centredLeft);
     });
 
-    if (processor_.spectrumVisible.load(std::memory_order_relaxed)) {
-        juce::Path spectrum;
-        std::ranges::for_each(std::views::iota(size_t{0}, processor_.displaySpectrum.size()), [&](size_t bin) {
-            const float magnitude = processor_.displaySpectrum[bin].load(std::memory_order_relaxed);
-            const float db = juce::jlimit(-72.0f, 3.0f, juce::Decibels::gainToDecibels(magnitude, -72.0f));
-            const float x = plot.getX() + static_cast<float>(bin) / static_cast<float>(processor_.displaySpectrum.size() - 1)
-                * plot.getWidth();
-            const float y = juce::jmap(db, -72.0f, 3.0f, plot.getBottom(), plot.getY());
-            if (bin == 0) spectrum.startNewSubPath(x, y);
-            else spectrum.lineTo(x, y);
+    {
+        const juce::Graphics::ScopedSaveState clipCurves(g);
+        g.reduceClipRegion(plot.expanded(1.0f, 1.5f).getSmallestIntegerContainer());
+        if (processor_.spectrumVisible.load(std::memory_order_relaxed)) {
+            juce::Path spectrum;
+            std::ranges::for_each(std::views::iota(size_t{0}, processor_.displaySpectrum.size()), [&](size_t bin) {
+                const float magnitude = processor_.displaySpectrum[bin].load(std::memory_order_relaxed);
+                const float db = juce::jlimit(-72.0f, 3.0f, juce::Decibels::gainToDecibels(magnitude, -72.0f));
+                const float x = plot.getX() + static_cast<float>(bin) / static_cast<float>(processor_.displaySpectrum.size() - 1)
+                    * plot.getWidth();
+                const float y = juce::jmap(db, -72.0f, 3.0f, plot.getBottom(), plot.getY());
+                if (bin == 0) spectrum.startNewSubPath(x, y);
+                else spectrum.lineTo(x, y);
+            });
+            g.setColour(theme::kAccentSpectrum.withAlpha(0.82f));
+            g.strokePath(spectrum, juce::PathStrokeType(1.4f));
+        }
+
+        const auto curve = [&](const auto& magnitudeAt) {
+            juce::Path path;
+            std::ranges::for_each(std::views::iota(0, kCurvePoints), [&](int point) {
+                const double hz = kMinHz * std::pow(kMaxHz / kMinHz, point / static_cast<double>(kCurvePoints - 1));
+                const juce::Point<float> position{ xForHz(hz), yForMagnitude(magnitudeAt(hz)) };
+                if (point == 0) {
+                    path.startNewSubPath(position);
+                    return;
+                }
+                path.lineTo(position);
+            });
+            return path;
+        };
+
+        std::ranges::for_each(std::views::iota(size_t{0}, size_t{2}), [&](size_t band) {
+            g.setColour(accents[band].withAlpha(shapes[band].enabled ? 0.5f : 0.15f));
+            g.strokePath(curve([&](double hz) { return bandMagnitude(band, hz); }), juce::PathStrokeType(1.5f));
         });
-        g.setColour(theme::kAccentSpectrum.withAlpha(0.82f));
-        g.strokePath(spectrum, juce::PathStrokeType(1.4f));
+
+        const juce::Path combined = curve(combinedMagnitude);
+        juce::Path fill(combined);
+        fill.lineTo(plot.getRight(), plot.getBottom());
+        fill.lineTo(plot.getX(), plot.getBottom());
+        fill.closeSubPath();
+        g.setGradientFill(juce::ColourGradient(theme::kText.withAlpha(0.14f), 0.0f, plot.getY(),
+                                               theme::kText.withAlpha(0.0f), 0.0f, plot.getBottom(), false));
+        g.fillPath(fill);
+        g.setColour(theme::kText);
+        g.strokePath(combined, juce::PathStrokeType(2.0f));
     }
-
-    const auto curve = [&](const auto& magnitudeAt) {
-        juce::Path path;
-        std::ranges::for_each(std::views::iota(0, kCurvePoints), [&](int point) {
-            const double hz = kMinHz * std::pow(kMaxHz / kMinHz, point / static_cast<double>(kCurvePoints - 1));
-            const juce::Point<float> position{ xForHz(hz), yForMagnitude(magnitudeAt(hz)) };
-            if (point == 0) {
-                path.startNewSubPath(position);
-                return;
-            }
-            path.lineTo(position);
-        });
-        return path;
-    };
-
-    std::ranges::for_each(std::views::iota(size_t{0}, size_t{2}), [&](size_t band) {
-        g.setColour(accents[band].withAlpha(shapes[band].enabled ? 0.5f : 0.15f));
-        g.strokePath(curve([&](double hz) { return bandMagnitude(band, hz); }), juce::PathStrokeType(1.5f));
-    });
-
-    const juce::Path combined = curve(combinedMagnitude);
-    juce::Path fill(combined);
-    fill.lineTo(plot.getRight(), plot.getBottom());
-    fill.lineTo(plot.getX(), plot.getBottom());
-    fill.closeSubPath();
-    g.setGradientFill(juce::ColourGradient(theme::kText.withAlpha(0.14f), 0.0f, plot.getY(),
-                                           theme::kText.withAlpha(0.0f), 0.0f, plot.getBottom(), false));
-    g.fillPath(fill);
-    g.setColour(theme::kText);
-    g.strokePath(combined, juce::PathStrokeType(2.0f));
 
     g.setFont(readoutFont);
     const auto sweep = processor_.currentSweepSettings();
@@ -322,6 +361,11 @@ SweepSlopeEditor::SweepSlopeEditor(OpenEdmFilterProcessor& processor)
     setMouseCursor(juce::MouseCursor::CrosshairCursor);
     setTooltip("Drag start, curve, or end handles to shape cutoff and resonance sweeps. Double-click a curve handle to reset. Right-click a handle to lock.");
     startTimerHz(kRefreshHz);
+}
+
+SweepSlopeEditor::~SweepSlopeEditor() {
+    stopTimer();
+    endDrag();
 }
 
 const char* SweepSlopeEditor::parameterIdForHandle(Handle handle) noexcept {
@@ -678,6 +722,7 @@ SweepPanel::SweepPanel(OpenEdmFilterProcessor& processor)
     // The sweep bypass parameter has no button but still stops the sweep. Turning the sweep on clears it.
     enabled_.setComponentID(params::kSweepEnabled);
     enabled_.setTitle("Auto Sweep");
+    enabled_.setTooltip("Enable or pause the tempo-synced multi-bar Auto Sweep.");
     enabled_.setColour(juce::TextButton::buttonOnColourId, theme::kAccentA);
     enabled_.onClick = [this] {
         const bool isRunning = enabled_.getToggleState();
@@ -708,6 +753,7 @@ SweepPanel::SweepPanel(OpenEdmFilterProcessor& processor)
     barsLabel_.setBorderSize({ 1, 1, 1, 1 });
     slopePresetBox_.setComponentID("sweepPreset");
     slopePresetBox_.setTitle("Sweep preset");
+    slopePresetBox_.setTooltip("Load a sweep trajectory preset into the selected Auto Sweep slot.");
     slopePresetBox_.setTextWhenNothingSelected("Sweep Preset...");
     openedm::presets::populateComboMenu(slopePresetBox_, openedm::presets::sweepSlopePresets(), false);
     slopePresetBox_.setColour(juce::ComboBox::outlineColourId, theme::kAccentA);
@@ -979,6 +1025,14 @@ StepGrid::StepGrid(Apvts& state, int band, juce::Colour accent)
     });
 }
 
+StepGrid::~StepGrid() {
+    std::ranges::for_each(std::views::iota(size_t{ 0 }, isDrawing_.size()), [&](size_t step) {
+        if (isDrawing_[step])
+            stepAttachments_[step]->endGesture();
+        isDrawing_[step] = false;
+    });
+}
+
 void StepGrid::refreshMidiCc(const MidiCcMapping& mapping) {
     std::array<float, 17> next{};
     for (size_t step = 0; step < values_.size(); ++step)
@@ -1236,6 +1290,10 @@ EffectsPanel::EffectsPanel(OpenEdmFilterProcessor& processor)
                               &ceiling_, &limiter_, &inputMeter_, &outputMeter_ },
                           [this](juce::Component* control) { addAndMakeVisible(control); });
     timerCallback();
+}
+
+EffectsPanel::~EffectsPanel() {
+    stopTimer();
 }
 
 void EffectsPanel::timerCallback() {

@@ -34,11 +34,11 @@ private:
     bool presetBrowserVisible_ = false;
     bool applyingStateSize_ = false;
     juce::ComboBox presetBox_;
-    juce::TextButton advancedButton_{"MODULATION"};
-    juce::TextButton spectrumButton_{"SPECTRUM"};
-    juce::TextButton freezeSpectrumButton_{"FREEZE"};
-    juce::TextButton prevPresetBtn_{"<"};
-    juce::TextButton nextPresetBtn_{">"};
+    ParameterContextControl<juce::TextButton> advancedButton_{"MODULATION"};
+    ParameterContextControl<juce::TextButton> spectrumButton_{"SPECTRUM"};
+    ParameterContextControl<juce::TextButton> freezeSpectrumButton_{"FREEZE"};
+    ParameterContextControl<juce::TextButton> prevPresetBtn_{"<"};
+    ParameterContextControl<juce::TextButton> nextPresetBtn_{">"};
     openedm::ui::Toggle masterBypass_;
     openedm::ui::Toggle inertia_;
     openedm::ui::ResponseView response_;

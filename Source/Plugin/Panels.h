@@ -12,6 +12,7 @@ namespace openedm::ui {
 class ResponseView : public juce::Component, public juce::SettableTooltipClient, private juce::Timer {
 public:
     explicit ResponseView(OpenEdmFilterProcessor& processor);
+    ~ResponseView() override;
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& event) override;
     void mouseDrag(const juce::MouseEvent& event) override;
@@ -26,8 +27,10 @@ public:
 
 private:
     void timerCallback() override { repaint(); }
+    void endDrag();
     [[nodiscard]] juce::Rectangle<float> plotArea() const;
     [[nodiscard]] float xForHz(double hz) const;
+    [[nodiscard]] juce::Point<float> markerPosition(int band) const;
     [[nodiscard]] double displayCutoff(int band) const;
     [[nodiscard]] float displayResonance(int band) const;
 
@@ -42,6 +45,7 @@ private:
 class SweepSlopeEditor : public juce::Component, public juce::SettableTooltipClient, private juce::Timer {
 public:
     explicit SweepSlopeEditor(OpenEdmFilterProcessor& processor);
+    ~SweepSlopeEditor() override;
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& event) override;
     void mouseDrag(const juce::MouseEvent& event) override;
@@ -162,6 +166,7 @@ private:
 class StepGrid : public juce::Component, public juce::SettableTooltipClient {
 public:
     StepGrid(Apvts& state, int band, juce::Colour accent);
+    ~StepGrid() override;
     void paint(juce::Graphics& g) override;
     void refreshMidiCc(const MidiCcMapping& mapping);
     void mouseDown(const juce::MouseEvent& event) override;
@@ -240,6 +245,7 @@ private:
 class EffectsPanel : public juce::Component, public juce::Timer {
 public:
     explicit EffectsPanel(OpenEdmFilterProcessor& processor);
+    ~EffectsPanel() override;
     void paint(juce::Graphics& g) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent& event) override;

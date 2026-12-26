@@ -1,5 +1,6 @@
 #pragma once
 
+#include "MidiCcControls.h"
 #include "PresetStore.h"
 #include <vector>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -65,10 +66,10 @@ private:
     std::vector<Row> rows_;
     juce::TextEditor search_;
     juce::TextEditor name_;
-    juce::TextButton save_{ "SAVE" };
-    juce::TextButton rename_{ "RENAME" };
-    juce::TextButton remove_{ "DELETE" };
-    juce::TextButton favorite_{ "FAVORITE" };
+    ParameterContextControl<juce::TextButton> save_{ "SAVE" };
+    ParameterContextControl<juce::TextButton> rename_{ "RENAME" };
+    ParameterContextControl<juce::TextButton> remove_{ "DELETE" };
+    ParameterContextControl<juce::TextButton> favorite_{ "FAVORITE" };
     juce::ListBox list_{ "Presets", this };
     // A replace or delete waits for a second click on this button.
     juce::TextButton* confirming_ = nullptr;

@@ -48,6 +48,10 @@ Knob::Knob(Apvts& state, const juce::String& parameterId, const juce::String& ti
     title_.setBorderSize({ 1, 1, 1, 1 });
     addAndMakeVisible(slider_);
     addAndMakeVisible(title_);
+    if (auto* param = state.getParameter(parameterId)) {
+        slider_.setDoubleClickReturnValue(true, param->convertFrom0to1(param->getDefaultValue()));
+        setTooltip(param->getName(64) + ". Drag to adjust; double-click to reset.");
+    }
     addMouseListener(this, true);
 }
 
@@ -60,6 +64,8 @@ void Knob::refreshMidiCc(const MidiCcMapping& mapping) {
 }
 
 void Knob::mouseDown(const juce::MouseEvent& event) {
+    if (dynamic_cast<const juce::TextEditor*>(event.originalComponent) != nullptr)
+        return;
     if (event.mods.isPopupMenu() || event.mods.isAltDown())
         showParamLockMenu(*this, state_, { getComponentID() }, slider_.getTitle());
 }
@@ -79,6 +85,7 @@ void Knob::bind(Apvts& state, const juce::String& parameterId) {
 }
 
 void Knob::setTooltip(const juce::String& text) {
+    getProperties().set("activeTooltip", text);
     slider_.setTooltip(text);
     title_.setTooltip(text);
     // The slider copies its tooltip to the value box only when it makes the box.
@@ -120,6 +127,8 @@ Choice::Choice(Apvts& state, const juce::String& parameterId, const juce::String
     addAndMakeVisible(box_);
     addChildComponent(title_);
     title_.setVisible(title.isNotEmpty());
+    if (auto* p = state.getParameter(parameterId))
+        setTooltip(p->getName(64) + ".");
     addMouseListener(this, true);
 }
 
@@ -147,6 +156,7 @@ void Choice::bind(Apvts& state, const juce::String& parameterId) {
 }
 
 void Choice::setTooltip(const juce::String& text) {
+    getProperties().set("activeTooltip", text);
     box_.setTooltip(text);
 }
 
@@ -173,6 +183,7 @@ FilterTypeMenu::FilterTypeMenu(Apvts& state, int band, juce::Colour accent)
     setComponentID(params::bandId(band, params::kType));
     setName(band == 0 ? "Filter A type" : "Filter B type");
     setTitle(getName());
+    setTooltip(getName() + ": Low Pass, High Pass, Band Pass, Notch, All Pass, Low Shelf, High Shelf, or Bell Cut.");
     onChange = [this] {
         const int index = getSelectedId() - 1;
         if (index < 0) return;
@@ -242,6 +253,7 @@ void Toggle::resized() {
 }
 
 void Toggle::setTooltip(const juce::String& text) {
+    getProperties().set("activeTooltip", text);
     button_.setTooltip(text);
 }
 
@@ -350,19 +362,37 @@ void showParamLockMenu(juce::Component& anchor, Apvts& state, std::vector<juce::
     if (processor == nullptr || paramIds.empty())
         return;
 
+    const auto findSlider = [](juce::Component& comp) -> juce::Slider* {
+        if (auto* direct = dynamic_cast<juce::Slider*>(&comp))
+            return direct;
+        for (auto* child : comp.getChildren())
+            if (auto* s = dynamic_cast<juce::Slider*>(child))
+                return s;
+        return nullptr;
+    };
+
+    constexpr int enterValueId = 4999;
+    constexpr int resetFirstId = 5000;
     juce::PopupMenu menu;
     if (paramIds.size() == 1) {
         menu.addItem(1, "Lock Param", true, processor->isParamLocked(paramIds.front()));
+        menu.addItem(resetFirstId, "Reset to Default");
+        if (findSlider(anchor) != nullptr)
+            menu.addItem(enterValueId, "Enter Value...");
     } else {
         juce::PopupMenu lockSub;
+        juce::PopupMenu resetSub;
         for (size_t i = 0; i < paramIds.size(); ++i) {
             const auto label = state.getParameter(paramIds[i]) != nullptr
                                  ? state.getParameter(paramIds[i])->getName(64)
                                  : paramIds[i];
             lockSub.addItem(static_cast<int>(i) + 1, label, true, processor->isParamLocked(paramIds[i]));
+            resetSub.addItem(resetFirstId + static_cast<int>(i), label);
         }
         menu.addSubMenu("Lock Param", lockSub);
+        menu.addSubMenu("Reset to Default", resetSub);
     }
+    menu.addSeparator();
 
     constexpr int ccFirstId = 10000;
     constexpr int ccItemCount = 129;
@@ -394,8 +424,25 @@ void showParamLockMenu(juce::Component& anchor, Apvts& state, std::vector<juce::
     const juce::Component::SafePointer<juce::Component> safeAnchor(&anchor);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&anchor),
                        [processor, ids = std::move(paramIds),
-                        values = std::move(valueItems), safeAnchor](int result) {
+                        values = std::move(valueItems), safeAnchor, findSlider](int result) {
         if (safeAnchor == nullptr || result <= 0) return;
+        if (result == enterValueId) {
+            if (auto* s = findSlider(*safeAnchor))
+                s->showTextBox();
+            return;
+        }
+        if (result >= resetFirstId && result < ccFirstId) {
+            const auto index = static_cast<size_t>(result - resetFirstId);
+            if (index < ids.size()) {
+                processor->midiCc.clearOverride(ids[index]);
+                if (auto* p = processor->parameters.getParameter(ids[index])) {
+                    p->beginChangeGesture();
+                    p->setValueNotifyingHost(p->getDefaultValue());
+                    p->endChangeGesture();
+                }
+            }
+            return;
+        }
         if (result >= valFirstId) {
             const auto index = static_cast<size_t>((result - valFirstId) / valItemCount);
             if (index < ids.size())

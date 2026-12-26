@@ -63,6 +63,7 @@ OpenEdmFilterEditor::OpenEdmFilterEditor(OpenEdmFilterProcessor& processorToEdit
     openedm::presets::populateComboMenu(presetBox_, openedm::presets::factoryPresets());
     presetBox_.setComponentID("factoryPreset");
     presetBox_.setTitle("Preset");
+    presetBox_.setTooltip("Choose a factory preset. Open PRESETS to search, save, and organize user presets.");
     presetBox_.setColour(juce::ComboBox::outlineColourId, theme::kPanelEdge);
     presetBox_.setText(processor_.presetDisplayName(), juce::dontSendNotification);
     presetBox_.onChange = [this] {
