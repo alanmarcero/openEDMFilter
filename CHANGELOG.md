@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.14.9
+
+- Enabled double-click default reset across all 45+ rotary knobs and switched filter response marker picking to 2D Euclidean distance so vertically stacked A/B markers are both draggable.
+- Shortened redundant `Drive Pos` and `Crush Pos` captions inside the `DRIVE` and `CRUSH` cards so minimum-width `1100x664` layouts never crowd `AMOUNT`, and guarded `LevelMeter` popup clicks.
+
 ## v1.14.8
 
 - Analog Drift moves the cutoff without jumps and stays within the 0.14 octave the tooltip gives. One drift component jumped 0.067 octave every 2.7 s, and the total reached 0.171 octave.
