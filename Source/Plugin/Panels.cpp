@@ -1337,10 +1337,6 @@ void EffectsPanel::paint(juce::Graphics& g) {
     std::ranges::for_each(sections_, [&](const Section& section) {
         drawPanel(g, section.area, section.title, section.accent);
     });
-    g.setFont(juce::FontOptions(12.0f));
-    g.setColour(theme::kTextDim);
-    const auto outputHeader = sections_.back().area.withHeight(20).withY(sections_.back().area.getY() + 8).reduced(12, 0);
-    g.drawText("v" JucePlugin_VersionString, outputHeader, juce::Justification::centredRight);
 }
 
 void EffectsPanel::resized() {

@@ -49,6 +49,7 @@ private:
     openedm::ui::ModulationPage modulationPage_;
     juce::Rectangle<int> pulseArea_;
     juce::Rectangle<int> titleArea_;
+    juce::Rectangle<int> footerArea_;
     int headerHeight_ = 40;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(OpenEdmFilterEditor)

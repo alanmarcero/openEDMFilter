@@ -1356,10 +1356,12 @@ TEST_CASE("Input and output meters show at the default and the minimum size", "[
 
     CHECK(input->isVisible());
     CHECK(effects->getHeight() == 116);
+    CHECK(editor->getHeight() - effects->getBottom() >= 20);
     CHECK(input->getHeight() >= 40);
     CHECK(output->getHeight() >= 40);
     editor->setSize(OpenEdmFilterProcessor::kMinEditorWidth, OpenEdmFilterProcessor::kMinEditorHeight);
     CHECK(effects->getHeight() == 104);
+    CHECK(editor->getHeight() - effects->getBottom() >= 20);
     CHECK(input->getHeight() >= 40);
     CHECK(output->getHeight() >= 40);
     CHECK(effects->getLocalBounds().contains(output->getBounds()));

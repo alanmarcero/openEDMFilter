@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.14.10
+
+- Moved the plugin version label out of the `OUTPUT` card header into a dedicated 20 px bottom-right editor footer clear of controls and the resize grip.
+
 ## v1.14.9
 
 - Enabled double-click default reset across all 45+ rotary knobs and switched filter response marker picking to 2D Euclidean distance so vertically stacked A/B markers are both draggable.

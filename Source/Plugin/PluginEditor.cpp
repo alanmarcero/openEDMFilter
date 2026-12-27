@@ -9,6 +9,10 @@ namespace {
 
 namespace theme = openedm::theme;
 
+constexpr int kFooterHeight = 20;
+// Clears JUCE's 18x18 bottom-right resize corner grip.
+constexpr int kFooterRightInset = 26;
+
 suite::Colours suiteColours() {
     return { theme::kBackground, theme::kPanel, theme::kPanelEdge, theme::kText, theme::kTextDim, theme::kAccentA };
 }
@@ -223,6 +227,12 @@ void OpenEdmFilterEditor::paint(juce::Graphics& g) {
     const int edmWidth = juce::GlyphArrangement::getStringWidthInt(g.getCurrentFont(), "EDM");
     g.setColour(theme::kAccentB);
     g.drawText("Filter", title.withTrimmedLeft(openWidth + edmWidth), juce::Justification::centredLeft);
+
+    if (!footerArea_.isEmpty() && g.clipRegionIntersects(footerArea_)) {
+        g.setFont(juce::FontOptions(12.0f));
+        g.setColour(theme::kTextDim);
+        g.drawText("v" JucePlugin_VersionString, footerArea_, juce::Justification::centredRight);
+    }
 }
 
 void OpenEdmFilterEditor::resized() {
@@ -231,6 +241,7 @@ void OpenEdmFilterEditor::resized() {
 
     const int margin = getWidth() <= 1100 ? 8 : 12;
     auto bounds = getLocalBounds().reduced(margin);
+    bounds.removeFromBottom(kFooterHeight);
     headerHeight_ = 40;
     auto header = bounds.removeFromTop(headerHeight_);
 
@@ -294,6 +305,11 @@ void OpenEdmFilterEditor::resized() {
     bandB_.setBounds(bands);
     bounds.removeFromTop(gap);
     effects_.setBounds(bounds);
+    footerArea_ = getLocalBounds()
+                      .withTop(effects_.getBottom())
+                      .withTrimmedLeft(margin)
+                      .withTrimmedRight(kFooterRightInset)
+                      .withTrimmedBottom(4);
 
     // The modulation page takes the place of the sweep and filter panels. The response view stays visible.
     const bool showsModulation = processor_.modulationPageVisible.load();
