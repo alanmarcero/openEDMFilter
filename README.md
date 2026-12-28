@@ -2,7 +2,7 @@
 
 Dual multimode filter effect plugin running at 2x oversampling. Pairs two 12 to 96 dB/oct filters with tempo-synced LFOs, sidechain-capable envelope followers, step and Euclidean modulators, four multi-bar Auto Sweep slots, and pre/post filter effects.
 
-[Download latest release](https://github.com/alanmarcero/openEDMFilter/releases/latest) | [Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest) | [All plugins](https://alanmarcero.com/plugins)
+[Download latest release](https://github.com/alanmarcero/openEDMFilter/releases/latest) | [Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager/releases/latest) | [All plugins](https://alanmarcero.com/plugins)
 
 ![openEDMFilter](docs/screenshots/preview.png)
 
@@ -35,7 +35,7 @@ Modulation view (routing, FM, stereo channels, step/Euclidean sequencers, and MI
 
 ## Installation
 
-Recommended: install and keep the plugin updated with [OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest).
+Recommended: install and keep the plugin updated with [OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager/releases/latest).
 
 Manual install (Windows x64):
 
