@@ -2,7 +2,7 @@
 
 Dual multimode filter effect plugin running at 2x oversampling. Pairs two 12 to 96 dB/oct filters with tempo-synced LFOs, sidechain-capable envelope followers, step and Euclidean modulators, four multi-bar Auto Sweep slots, and pre/post filter effects.
 
-[Download latest release](https://github.com/alanmarcero/openEDMFilter-releases/releases/latest) | [Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest) | [All plugins](https://alanmarcero.com/plugins)
+[Download latest release](https://github.com/alanmarcero/openEDMFilter/releases/latest) | [Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest) | [All plugins](https://alanmarcero.com/plugins)
 
 ![openEDMFilter](docs/screenshots/preview.png)
 
@@ -32,6 +32,26 @@ Additional editor and session features:
 Modulation view (routing, FM, stereo channels, step/Euclidean sequencers, and MIDI modulation):
 
 ![openEDMFilter Modulation view](assets/native-advanced.png)
+
+## Installation
+
+Recommended: install and keep the plugin updated with [OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest).
+
+Manual install (Windows x64):
+
+1. Download `openEDMFilter-Windows.zip` from the [latest release](https://github.com/alanmarcero/openEDMFilter/releases/latest).
+2. Extract the formats you use:
+   - VST3: copy `openEDMFilter.vst3` to `C:\Program Files\Common Files\VST3`.
+   - LV2: copy `openEDMFilter.lv2` to `C:\Program Files\Common Files\LV2`.
+   - Standalone: run `openEDMFilter.exe` from any folder.
+3. Rescan plugins in your DAW. Route a sidechain track in your host when setting either filter's envelope follower to Sidechain.
+
+Standard plugin folders on other platforms (when using custom builds):
+
+- macOS VST3: `~/Library/Audio/Plug-Ins/VST3` or `/Library/Audio/Plug-Ins/VST3`
+- macOS AU: `~/Library/Audio/Plug-Ins/Components` or `/Library/Audio/Plug-Ins/Components`
+- macOS LV2: `~/Library/Audio/Plug-Ins/LV2` or `/Library/Audio/Plug-Ins/LV2`
+- Linux VST3 / LV2: `~/.vst3` and `~/.lv2`
 
 ## Formats and platforms
 
