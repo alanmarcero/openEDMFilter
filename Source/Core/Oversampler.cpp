@@ -3,6 +3,9 @@
 #include <cmath>
 #include <numbers>
 #include <numeric>
+#if defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64)
+#include <emmintrin.h>
+#endif
 
 namespace openedm::core {
 
@@ -56,8 +59,34 @@ float Oversampler::History::at(int age) const noexcept {
 }
 
 float Oversampler::convolve(const History& history) const noexcept {
+#if defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64)
+    static_assert(kBranchTaps == 48);
+    const float* t = taps_.data();
+    const float* h = history.samples.data() + history.head;
+    __m128 acc0 = _mm_mul_ps(_mm_loadu_ps(t + 0), _mm_loadu_ps(h + 0));
+    __m128 acc1 = _mm_mul_ps(_mm_loadu_ps(t + 4), _mm_loadu_ps(h + 4));
+    __m128 acc2 = _mm_mul_ps(_mm_loadu_ps(t + 8), _mm_loadu_ps(h + 8));
+    __m128 acc3 = _mm_mul_ps(_mm_loadu_ps(t + 12), _mm_loadu_ps(h + 12));
+    acc0 = _mm_add_ps(acc0, _mm_mul_ps(_mm_loadu_ps(t + 16), _mm_loadu_ps(h + 16)));
+    acc1 = _mm_add_ps(acc1, _mm_mul_ps(_mm_loadu_ps(t + 20), _mm_loadu_ps(h + 20)));
+    acc2 = _mm_add_ps(acc2, _mm_mul_ps(_mm_loadu_ps(t + 24), _mm_loadu_ps(h + 24)));
+    acc3 = _mm_add_ps(acc3, _mm_mul_ps(_mm_loadu_ps(t + 28), _mm_loadu_ps(h + 28)));
+    acc0 = _mm_add_ps(acc0, _mm_mul_ps(_mm_loadu_ps(t + 32), _mm_loadu_ps(h + 32)));
+    acc1 = _mm_add_ps(acc1, _mm_mul_ps(_mm_loadu_ps(t + 36), _mm_loadu_ps(h + 36)));
+    acc2 = _mm_add_ps(acc2, _mm_mul_ps(_mm_loadu_ps(t + 40), _mm_loadu_ps(h + 40)));
+    acc3 = _mm_add_ps(acc3, _mm_mul_ps(_mm_loadu_ps(t + 44), _mm_loadu_ps(h + 44)));
+    const __m128 sum01 = _mm_add_ps(acc0, acc1);
+    const __m128 sum23 = _mm_add_ps(acc2, acc3);
+    const __m128 sum = _mm_add_ps(sum01, sum23);
+    const __m128 shuf = _mm_shuffle_ps(sum, sum, _MM_SHUFFLE(2, 3, 0, 1));
+    const __m128 sums = _mm_add_ps(sum, shuf);
+    const __m128 hi = _mm_movehl_ps(shuf, sums);
+    return _mm_cvtss_f32(_mm_add_ss(sums, hi));
+#endif
+#if !defined(__SSE2__) && !defined(_M_X64) && !defined(_M_AMD64)
     const auto newestFirst = history.samples.begin() + history.head;
     return std::inner_product(taps_.begin(), taps_.end(), newestFirst, 0.0f);
+#endif
 }
 
 Oversampler::Frame Oversampler::upsample(int channel, float input) noexcept {

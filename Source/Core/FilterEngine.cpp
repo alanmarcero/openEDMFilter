@@ -163,6 +163,7 @@ void FilterEngine::process(const EngineSettings& settings, const Transport& tran
 
     std::array<float, kNumBands> cutoffSmoothing{};
     std::array<double, kNumBands> lfoIncrements{};
+    std::array<double, kNumBands> stepIncrements{};
     std::ranges::for_each(bandIndices, [&](int band) {
         const BandSettings& bandSettings = settings.bands[band];
         const bool isSteep = bandSettings.shape.slope >= FilterSlope::Slope48dB;
@@ -172,6 +173,9 @@ void FilterEngine::process(const EngineSettings& settings, const Transport& tran
             ? bandSettings.lfoBeats * (beatsPerBar / 4.0)
             : bandSettings.lfoBeats;
         lfoIncrements[band] = advanceClock ? transport.bpm / 60.0 / sampleRate_ / effectiveLfoBeats : 0.0;
+        const double stepCycleBeats = std::max(0.03125, bandSettings.step.beatsPerStep)
+            * std::clamp(bandSettings.step.length, 1, 16);
+        stepIncrements[band] = advanceClock ? transport.bpm / 60.0 / sampleRate_ / stepCycleBeats : 0.0;
         std::ranges::for_each(envelopes_[band], [&](auto& envelope) {
             envelope.configure(bandSettings.envSourceHz, bandSettings.envAttackMs, bandSettings.envReleaseMs, sampleRate_);
         });
@@ -180,8 +184,7 @@ void FilterEngine::process(const EngineSettings& settings, const Transport& tran
         });
         if (hostTimeline) {
             lfos_[band].syncToTransport(*transport.ppqPosition, effectiveLfoBeats);
-            const double cycles = *transport.ppqPosition / (std::max(0.03125, bandSettings.step.beatsPerStep)
-                * std::clamp(bandSettings.step.length, 1, 16));
+            const double cycles = *transport.ppqPosition / stepCycleBeats;
             stepPhases_[band] = cycles - std::floor(cycles);
         }
     });
@@ -264,17 +267,24 @@ void FilterEngine::process(const EngineSettings& settings, const Transport& tran
             glitchMix_ = targetGlitch + parameterSmoothing_ * (glitchMix_ - targetGlitch);
 
             // Sidechain envelopes run in the oversampled loop, matching their sampleRate_ configuration.
+            const bool linkedStereo = settings.stereoMode == StereoMode::Linked;
             std::array<std::array<float, 2>, kNumBands> sidechainLevel{};
             if (sidechainAvailable) {
                 const float mono = 0.5f * (sidechainLanes[0] + sidechainLanes[1]);
-                const float lane0 = settings.stereoMode == StereoMode::Linked ? mono : sidechainLanes[0];
-                const float lane1 = settings.stereoMode == StereoMode::Linked ? mono : sidechainLanes[1];
+                const float lane0 = linkedStereo ? mono : sidechainLanes[0];
+                const float lane1 = linkedStereo ? mono : sidechainLanes[1];
                 std::ranges::for_each(bandIndices, [&](int band) {
-                    const auto& bandSettings = settings.bands[static_cast<size_t>(band)];
+                    const auto bIdx = static_cast<size_t>(band);
+                    const auto& bandSettings = settings.bands[bIdx];
                     if (bandSettings.envListen != EnvelopeListen::Sidechain || std::abs(bandSettings.envDepth) <= 1.0e-5f)
                         return;
-                    sidechainLevel[static_cast<size_t>(band)][0] = sidechainEnvelopes_[static_cast<size_t>(band)][0].process(lane0);
-                    sidechainLevel[static_cast<size_t>(band)][1] = sidechainEnvelopes_[static_cast<size_t>(band)][1].process(lane1);
+                    sidechainLevel[bIdx][0] = sidechainEnvelopes_[bIdx][0].process(lane0);
+                    if (linkedStereo) {
+                        sidechainEnvelopes_[bIdx][1] = sidechainEnvelopes_[bIdx][0];
+                        sidechainLevel[bIdx][1] = sidechainLevel[bIdx][0];
+                        return;
+                    }
+                    sidechainLevel[bIdx][1] = sidechainEnvelopes_[bIdx][1].process(lane1);
                 });
             }
 
@@ -282,29 +292,36 @@ void FilterEngine::process(const EngineSettings& settings, const Transport& tran
             std::ranges::transform(bandIndices, modulationOctaves.begin(), [&](int band) {
                 const BandSettings& bandSettings = settings.bands[band];
                 const bool swept = AutoSweep::appliesToBand(settings.sweep, band);
-                const SweepValue sweepValue = swept
-                    ? AutoSweep::valueAt(settings.sweep, band, sweepPhase)
-                    : SweepValue{ bandSettings.cutoffHz, bandSettings.shape.resonance };
+                SweepValue sweepValue{ bandSettings.cutoffHz, bandSettings.shape.resonance };
+                if (swept)
+                    sweepValue = AutoSweep::valueAt(settings.sweep, band, sweepPhase);
                 resonances_[band] = sweepValue.resonance + parameterSmoothing_ * (resonances_[band] - sweepValue.resonance);
 
                 const double lfoPhase = lfos_[band].phase();
                 const float lfoValue = lfos_[band].next(bandSettings.lfoShape, lfoIncrements[band]);
                 const bool hasEnv = std::abs(bandSettings.envDepth) > 1.0e-5f;
                 const bool useSidechain = hasEnv && bandSettings.envListen == EnvelopeListen::Sidechain && sidechainAvailable;
-                const float envelopeValue = !hasEnv ? 0.0f
-                    : useSidechain ? sidechainLevel[static_cast<size_t>(band)][0]
-                    : envelopes_[band][0].process(settings.stereoMode == StereoMode::Linked ? monoInput : envelopeInputs[0]);
-                const float lane2Envelope = !hasEnv ? 0.0f
-                    : useSidechain ? sidechainLevel[static_cast<size_t>(band)][1]
-                    : envelopes_[band][1].process(settings.stereoMode == StereoMode::Linked ? monoInput : envelopeInputs[1]);
-                const float midiValue = bandSettings.midiSource == MidiSource::CC
-                    ? midiCCs_[static_cast<size_t>(std::clamp(bandSettings.midiCC, 0, 127))]
-                    : midiValues_[static_cast<size_t>(bandSettings.midiSource)];
+                float envelopeValue = 0.0f;
+                if (hasEnv && useSidechain)
+                    envelopeValue = sidechainLevel[static_cast<size_t>(band)][0];
+                if (hasEnv && !useSidechain)
+                    envelopeValue = envelopes_[band][0].process(linkedStereo ? monoInput : envelopeInputs[0]);
+                float lane2Envelope = envelopeValue;
+                if (hasEnv && !useSidechain && linkedStereo)
+                    envelopes_[band][1] = envelopes_[band][0];
+                if (hasEnv && useSidechain && !linkedStereo)
+                    lane2Envelope = sidechainLevel[static_cast<size_t>(band)][1];
+                if (hasEnv && !useSidechain && !linkedStereo)
+                    lane2Envelope = envelopes_[band][1].process(envelopeInputs[1]);
+                const auto ccIndex = static_cast<size_t>(std::clamp(bandSettings.midiCC, 0, 127));
+                const auto sourceIndex = static_cast<size_t>(bandSettings.midiSource);
+                const float midiValue = bandSettings.midiSource == MidiSource::CC ? midiCCs_[ccIndex] : midiValues_[sourceIndex];
                 const float stepValue = StepModulator::valueAt(bandSettings.step, stepPhases_[band]);
                 const float octaves = kModulationOctaves * (bandSettings.lfoDepth * lfoValue
                     + bandSettings.envDepth * envelopeValue + bandSettings.midiDepth * midiValue
                     + bandSettings.step.depth * stepValue);
-                const float targetLogCutoff = std::log2(sweepValue.cutoffHz) + octaves;
+                const float baseSweepLogCutoff = std::log2(sweepValue.cutoffHz);
+                const float targetLogCutoff = baseSweepLogCutoff + octaves;
                 logCutoffs_[band] = targetLogCutoff + cutoffSmoothing[band] * (logCutoffs_[band] - targetLogCutoff);
                 auto& slots = filters_[band];
                 auto& shapes = slotShapes_[band];
@@ -321,6 +338,8 @@ void FilterEngine::process(const EngineSettings& settings, const Transport& tran
                 }
                 // A topology change during a fade waits for the fade to end. The other settings follow at once.
                 const int active = activeSlot_[band];
+                const int inactive = 1 - active;
+                const bool crossfading = fadeRemaining_[band] > 0 || warmRemaining_[band] > 0;
                 shapes[active] = { live.enabled, shapes[active].type, shapes[active].slope, live.resonance, live.width };
 
                 const bool fmApplies = settings.fmTarget == ModTarget::Both
@@ -331,41 +350,78 @@ void FilterEngine::process(const EngineSettings& settings, const Transport& tran
                 const float targetLog = logCutoffs_[band] + bandFm + driftOct * bandSign - spreadOct * 0.5f * bandSign;
                 const float lane0Hz = std::exp2(targetLog);
                 const float lane0BaseHz = std::exp2(targetLog - bandFm);
-                // FM takes the zero-delay path in MultiModeFilter, skipping the coefficient smoothing.
-                slots[active][0].update(shapes[active], lane0BaseHz, sampleRate_, bandFm);
-                if (fadeRemaining_[band] > 0 || warmRemaining_[band] > 0)
-                    slots[1 - active][0].update(shapes[1 - active], lane0BaseHz, sampleRate_, bandFm);
 
-                const double shiftedLfo = lfoPhase + bandSettings.lane2Phase;
-                const float lane2Lfo = Lfo::valueAt(bandSettings.lfoShape, shiftedLfo - std::floor(shiftedLfo));
-                const float lane2Step = StepModulator::valueAt(bandSettings.step, stepPhases_[band] + bandSettings.lane2Phase);
-                const float lane2Octaves = kModulationOctaves * bandSettings.lane2Depth
-                    * (bandSettings.lfoDepth * lane2Lfo + bandSettings.envDepth * lane2Envelope
-                        + bandSettings.midiDepth * midiValue + bandSettings.step.depth * lane2Step);
-                const float lane2Target = settings.stereoMode == StereoMode::Linked
-                    ? std::log2(sweepValue.cutoffHz) + octaves
-                    : std::log2(sweepValue.cutoffHz) + lane2Octaves + bandSettings.lane2Offset;
+                float lane2Target = targetLogCutoff;
+                if (!linkedStereo) {
+                    const double shiftedLfo = lfoPhase + bandSettings.lane2Phase;
+                    const float lane2Lfo = Lfo::valueAt(bandSettings.lfoShape, shiftedLfo - std::floor(shiftedLfo));
+                    const float lane2Step = StepModulator::valueAt(bandSettings.step, stepPhases_[band] + bandSettings.lane2Phase);
+                    const float lane2Octaves = kModulationOctaves * bandSettings.lane2Depth
+                        * (bandSettings.lfoDepth * lane2Lfo + bandSettings.envDepth * lane2Envelope
+                            + bandSettings.midiDepth * midiValue + bandSettings.step.depth * lane2Step);
+                    lane2Target = baseSweepLogCutoff + lane2Octaves + bandSettings.lane2Offset;
+                }
                 lane2LogCutoffs_[band] = lane2Target + cutoffSmoothing[band] * (lane2LogCutoffs_[band] - lane2Target);
-                const float lane2Hz = std::exp2(lane2LogCutoffs_[band] + bandFm - driftOct * bandSign + spreadOct * 0.5f * bandSign);
-                const float lane2BaseHz = std::exp2(lane2LogCutoffs_[band] - driftOct * bandSign + spreadOct * 0.5f * bandSign);
+                const float lane2BaseLog = lane2LogCutoffs_[band] - driftOct * bandSign + spreadOct * 0.5f * bandSign;
+                const bool lanesIdentical = std::abs(lane2BaseLog - (targetLog - bandFm)) <= 1.0e-7f;
+                float lane2Hz = lane0Hz;
+                float lane2BaseHz = lane0BaseHz;
+                if (!lanesIdentical) {
+                    lane2Hz = std::exp2(lane2BaseLog + bandFm);
+                    lane2BaseHz = std::exp2(lane2BaseLog);
+                }
                 displayedCutoffs_[0][band] = lane0Hz;
                 displayedCutoffs_[1][band] = lane2Hz;
-                slots[active][1].update(shapes[active], lane2BaseHz, sampleRate_, bandFm);
-                if (fadeRemaining_[band] > 0 || warmRemaining_[band] > 0)
-                    slots[1 - active][1].update(shapes[1 - active], lane2BaseHz, sampleRate_, bandFm);
-                if (band == 1 && (settings.parallel || routingMix_ > 1.0e-5f)) {
-                    parallelB_[active][0].update(shapes[active], lane0BaseHz, sampleRate_, bandFm);
-                    parallelB_[active][1].update(shapes[active], lane2BaseHz, sampleRate_, bandFm);
-                    if (fadeRemaining_[band] > 0 || warmRemaining_[band] > 0) {
-                        parallelB_[1 - active][0].update(shapes[1 - active], lane0BaseHz, sampleRate_, bandFm);
-                        parallelB_[1 - active][1].update(shapes[1 - active], lane2BaseHz, sampleRate_, bandFm);
+
+                const bool syncActiveLane1 = lanesIdentical && slots[active][1].canSyncCoefficientsFrom(slots[active][0]);
+                const bool syncInactiveLane1 = crossfading && lanesIdentical
+                    && slots[inactive][1].canSyncCoefficientsFrom(slots[inactive][0]);
+                const bool activeParallelB = band == 1 && (settings.parallel || routingMix_ > 1.0e-5f);
+                const bool syncParActive0 = activeParallelB && parallelB_[active][0].canSyncCoefficientsFrom(slots[active][0]);
+                const bool syncParInactive0 = activeParallelB && crossfading
+                    && parallelB_[inactive][0].canSyncCoefficientsFrom(slots[inactive][0]);
+
+                // FM takes the zero-delay path in MultiModeFilter, skipping the coefficient smoothing.
+                slots[active][0].update(shapes[active], lane0BaseHz, sampleRate_, bandFm);
+                if (crossfading)
+                    slots[inactive][0].update(shapes[inactive], lane0BaseHz, sampleRate_, bandFm);
+
+                if (syncActiveLane1)
+                    slots[active][1].syncCoefficientsFrom(slots[active][0]);
+                if (!syncActiveLane1)
+                    slots[active][1].update(shapes[active], lane2BaseHz, sampleRate_, bandFm);
+                if (crossfading && syncInactiveLane1)
+                    slots[inactive][1].syncCoefficientsFrom(slots[inactive][0]);
+                if (crossfading && !syncInactiveLane1)
+                    slots[inactive][1].update(shapes[inactive], lane2BaseHz, sampleRate_, bandFm);
+
+                if (activeParallelB) {
+                    if (syncParActive0)
+                        parallelB_[active][0].syncCoefficientsFrom(slots[active][0]);
+                    if (!syncParActive0)
+                        parallelB_[active][0].update(shapes[active], lane0BaseHz, sampleRate_, bandFm);
+                    const bool syncParActive1 = parallelB_[active][1].canSyncCoefficientsFrom(slots[active][1]);
+                    if (syncParActive1)
+                        parallelB_[active][1].syncCoefficientsFrom(slots[active][1]);
+                    if (!syncParActive1)
+                        parallelB_[active][1].update(shapes[active], lane2BaseHz, sampleRate_, bandFm);
+                    if (crossfading) {
+                        if (syncParInactive0)
+                            parallelB_[inactive][0].syncCoefficientsFrom(slots[inactive][0]);
+                        if (!syncParInactive0)
+                            parallelB_[inactive][0].update(shapes[inactive], lane0BaseHz, sampleRate_, bandFm);
+                        const bool syncParInactive1 = parallelB_[inactive][1].canSyncCoefficientsFrom(slots[inactive][1]);
+                        if (syncParInactive1)
+                            parallelB_[inactive][1].syncCoefficientsFrom(slots[inactive][1]);
+                        if (!syncParInactive1)
+                            parallelB_[inactive][1].update(shapes[inactive], lane2BaseHz, sampleRate_, bandFm);
                     }
                 }
-                const double increment = advanceClock ? transport.bpm / 60.0 / sampleRate_
-                    / (std::max(0.03125, bandSettings.step.beatsPerStep) * std::clamp(bandSettings.step.length, 1, 16)) : 0.0;
-                stepPhases_[band] += increment;
+                stepPhases_[band] += stepIncrements[band];
                 stepPhases_[band] -= std::floor(stepPhases_[band]);
-                const float sweepOctaves = swept ? std::log2(sweepValue.cutoffHz / std::max(20.0f, bandSettings.cutoffHz)) : 0.0f;
+                float sweepOctaves = 0.0f;
+                if (swept)
+                    sweepOctaves = baseSweepLogCutoff - std::log2(std::max(20.0f, bandSettings.cutoffHz));
                 return octaves + sweepOctaves + bandFm;
             });
 
@@ -425,6 +481,14 @@ void FilterEngine::process(const EngineSettings& settings, const Transport& tran
                         const SvfOutput ap = routingAllpass_[static_cast<size_t>(channel)].process(parallel, apCoeffs);
                         parallel = parallel - 2.0f * (apCoeffs.k * ap.band);
                     }
+                }
+                if (routingMix_ <= 1.0e-6f) {
+                    filtered[channel] = serial;
+                    return;
+                }
+                if (routingMix_ >= 1.0f - 1.0e-6f) {
+                    filtered[channel] = parallel;
+                    return;
                 }
                 const float morphAngle = routingMix_ * std::numbers::pi_v<float> * 0.5f;
                 filtered[channel] = std::cos(morphAngle) * serial + std::sin(morphAngle) * parallel;

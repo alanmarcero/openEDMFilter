@@ -24,6 +24,7 @@ private:
     std::array<double, kMaxChannels> prevDriven_{};
     std::array<double, kMaxChannels> prevAntideriv_{};
     std::array<bool, kMaxChannels> primed_{};
+    std::array<bool, kMaxChannels> hasAntideriv_{};
 };
 
 // Sample-rate reducer and bit crusher with a 4-pole tracking SVF anti-aliasing pre-filter.
@@ -98,6 +99,7 @@ public:
     }
 
     void reset() noexcept {
+        heldGain_ = 1.0f;
         releasedGain_ = 1.0f;
         releasedSum_ = static_cast<float>(kLookahead);
         position_ = 0;
@@ -111,6 +113,9 @@ public:
                       bool detectTruePeak = false) noexcept {
         const int count = std::min(numChannels, kMaxChannels);
         const auto channelIndices = std::views::iota(0, count);
+        const bool activeCeiling = std::isfinite(ceiling);
+        // kSincMid has L1 norm 1.7912 (> kSincQuarter's 1.3804), so quiet windows cannot exceed ceiling.
+        constexpr float kTruePeakL1Bound = 1.7913f;
         float detectedPeak = 0.0f;
 
         std::ranges::for_each(channelIndices, [&](int channel) {
@@ -121,6 +126,12 @@ public:
             auto& hist = tpHistory_[static_cast<size_t>(channel)];
             std::shift_left(hist.begin(), hist.end(), 1);
             hist[7] = sample;
+            if (!activeCeiling)
+                return;
+            float windowPeak = 0.0f;
+            std::ranges::for_each(hist, [&](float h) { windowPeak = std::max(windowPeak, std::abs(h)); });
+            if (windowPeak * kTruePeakL1Bound <= ceiling)
+                return;
             constexpr std::array<float, 8> kSincMid{
                 -0.0188f, 0.0646f, -0.1790f, 0.6332f, 0.6332f, -0.1790f, 0.0646f, -0.0188f
             };
@@ -135,14 +146,21 @@ public:
                 q1 += kSincQuarter[tap] * hist[tap];
                 q3 += kSincQuarter[7 - tap] * hist[tap];
             });
-            detectedPeak = std::max({ detectedPeak, std::abs(mid), std::abs(q1), std::abs(q3) });
+            detectedPeak = std::max(detectedPeak, std::max(std::abs(mid), std::max(std::abs(q1), std::abs(q3))));
         });
 
-        requiredGains_[static_cast<size_t>(position_)] = detectedPeak > ceiling ? ceiling / detectedPeak : 1.0f;
-        const float heldGain = *std::ranges::min_element(requiredGains_);
+        const auto pos = static_cast<size_t>(position_);
+        const float evictedReq = requiredGains_[pos];
+        const float newReq = detectedPeak > ceiling ? ceiling / detectedPeak : 1.0f;
+        requiredGains_[pos] = newReq;
+        if (newReq <= heldGain_)
+            heldGain_ = newReq;
+        if (newReq > heldGain_ && evictedReq <= heldGain_)
+            heldGain_ = *std::ranges::min_element(requiredGains_);
+        const float heldGain = heldGain_;
         releasedGain_ = std::min(heldGain, heldGain + releaseCoefficient_ * (releasedGain_ - heldGain));
-        releasedSum_ += releasedGain_ - releasedGains_[static_cast<size_t>(position_)];
-        releasedGains_[static_cast<size_t>(position_)] = releasedGain_;
+        releasedSum_ += releasedGain_ - releasedGains_[pos];
+        releasedGains_[pos] = releasedGain_;
         const float gain = releasedSum_ / static_cast<float>(kLookahead);
 
         const int oldest = (position_ + 1) % kLookahead;
@@ -173,6 +191,7 @@ public:
 
 private:
     float releaseCoefficient_ = 0.0f;
+    float heldGain_ = 1.0f;
     float releasedGain_ = 1.0f;
     float releasedSum_ = static_cast<float>(kLookahead);
     int position_ = 0;

@@ -22,6 +22,8 @@ constexpr std::array<float, 4> kHilbertImagCoeffs{
 
 double tanhAntiderivative(double x) noexcept {
     const double mag = std::abs(x);
+    if (mag >= 19.0)
+        return mag - kLogTwo;
     return mag + std::log1p(std::exp(-2.0 * mag)) - kLogTwo;
 }
 
@@ -50,13 +52,14 @@ void AdaaSaturator::reset() noexcept {
     prevDriven_ = {};
     prevAntideriv_ = {};
     primed_ = {};
+    hasAntideriv_ = {};
 }
 
 float AdaaSaturator::process(int channel, float input, float drive) noexcept {
     const auto ch = static_cast<size_t>(channel);
     if (drive <= 1.0e-5f) {
         prevDriven_[ch] = static_cast<double>(input);
-        prevAntideriv_[ch] = tanhAntiderivative(prevDriven_[ch]);
+        hasAntideriv_[ch] = false;
         primed_[ch] = true;
         return input;
     }
@@ -69,10 +72,16 @@ float AdaaSaturator::process(int channel, float input, float drive) noexcept {
 
     if (!primed_[ch]) {
         primed_[ch] = true;
+        hasAntideriv_[ch] = true;
         prevDriven_[ch] = driven;
         prevAntideriv_[ch] = currentAntideriv;
         const float saturated = static_cast<float>(std::tanh(driven) / std::sqrt(gain));
         return input + drive * (saturated - input);
+    }
+
+    if (!hasAntideriv_[ch]) {
+        prevAntideriv_[ch] = tanhAntiderivative(prevDriven_[ch]);
+        hasAntideriv_[ch] = true;
     }
 
     const double delta = driven - prevDriven_[ch];

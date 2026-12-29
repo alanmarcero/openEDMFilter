@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(OpenEDMFilter VERSION 1.14.10 LANGUAGES C CXX)
+project(OpenEDMFilter VERSION 1.15.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -23,6 +23,15 @@ add_library(openedm_core STATIC
     Source/Core/FilterEngine.cpp)
 target_include_directories(openedm_core PUBLIC Source/Core)
 set_target_properties(openedm_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(MSVC)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        target_compile_options(openedm_core PRIVATE $<$<NOT:$<CONFIG:Debug>>:/O2 /clang:-O3>)
+    else()
+        target_compile_options(openedm_core PRIVATE $<$<NOT:$<CONFIG:Debug>>:/O2>)
+    endif()
+else()
+    target_compile_options(openedm_core PRIVATE -O3)
+endif()
 
 if(OEF_BUILD_PLUGIN)
     FetchContent_Declare(juce
@@ -97,8 +106,10 @@ if(OEF_BUILD_PLUGIN)
             openedm_suite
         PUBLIC
             juce::juce_recommended_config_flags
-            juce::juce_recommended_lto_flags
             juce::juce_recommended_warning_flags)
+    if(NOT (MSVC AND CMAKE_CXX_COMPILER_ID MATCHES "Clang"))
+        target_link_libraries(OpenEDMFilter PUBLIC juce::juce_recommended_lto_flags)
+    endif()
     if(APPLE)
         # The JUCE build steps leave the bundle signatures invalid. Sign each bundle again last.
         foreach(format IN ITEMS VST3 AU Standalone)

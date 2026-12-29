@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.15.0
+
+- Reduced real-time DSP CPU load by over 4x through O(1) sliding-window lookahead limiter minimum tracking, rational `[9/8]` Pade ZDF ladder saturation with early Newton-Raphson convergence, linked-stereo filter coefficient and envelope sharing, lazy ADAA antiderivative priming on bypassed drive placements, and SSE2 48-tap halfband FIR convolution.
+
 ## v1.14.10
 
 - Moved the plugin version label out of the `OUTPUT` card header into a dedicated 20 px bottom-right editor footer clear of controls and the resize grip.

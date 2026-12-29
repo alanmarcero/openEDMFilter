@@ -38,6 +38,8 @@ public:
 
     // Call once per sample before process(). fmOctaves uses a dedicated zero-delay FM path.
     void update(const FilterShape& shape, double cutoffHz, double sampleRate, float fmOctaves = 0.0f) noexcept;
+    [[nodiscard]] bool canSyncCoefficientsFrom(const MultiModeFilter& leader) const noexcept;
+    void syncCoefficientsFrom(const MultiModeFilter& leader) noexcept;
     [[nodiscard]] float process(int channel, float input) noexcept;
 
     // Magnitude response of the digital filter at sampleRate, for drawing the curve in the editor.
@@ -71,6 +73,10 @@ private:
     std::array<LadderState, kMaxChannels> ladders_{};
     bool hasCached_ = false;
     FilterShape cachedShape_{};
+    double cachedSampleRate_ = -1.0;
+    float mixStep_ = 0.0f;
+    double smoothCoeff_ = 0.0;
+    float smoothCoeffF_ = 0.0f;
 };
 
 } // namespace openedm::core

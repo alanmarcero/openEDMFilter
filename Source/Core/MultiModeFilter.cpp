@@ -20,6 +20,19 @@ constexpr double kCoeffSmoothSeconds = 0.002;
 constexpr float kFeedbackSatScale = 5.5f;
 constexpr float kStageSatScale = 5.0f;
 constexpr float kThirdStageSatScale = 3.0f;
+constexpr float kInvFeedbackSatScale = 1.0f / kFeedbackSatScale;
+constexpr float kInvStageSatScale = 1.0f / kStageSatScale;
+constexpr float kInvThirdStageSatScale = 1.0f / kThirdStageSatScale;
+
+// [9/8] Pade approximant to tanh(x) (< 8.2e-6 max error everywhere, < 1 ULP on [-2.5, 2.5]).
+float fastTanhf(float x) noexcept {
+    if (x >= 6.2f) return 1.0f;
+    if (x <= -6.2f) return -1.0f;
+    const float x2 = x * x;
+    const float num = x * (34459425.0f + x2 * (4729725.0f + x2 * (135135.0f + x2 * (990.0f + x2))));
+    const float den = 34459425.0f + x2 * (16216200.0f + x2 * (945945.0f + x2 * (13860.0f + 45.0f * x2)));
+    return num / den;
+}
 
 // Exact -3 dB cascade bandwidth factors for 1, 2, 4, and 8 Butterworth-staggered biquad stages.
 constexpr std::array<float, 4> kBandpassSlopeScale{ 1.0f, 0.47407264f, 0.2338611f, 0.1168931f };
@@ -117,33 +130,43 @@ float MultiModeFilter::LadderState::process(float input, float gOnePole, float f
 
     float y1 = 0.0f;
     std::array<float, 4> y{};
-    // Mystran predictor + 4 Newton-Raphson iterations solve zero-delay nonlinear global feedback.
+    bool converged = false;
+    // Mystran predictor + up to 4 Newton-Raphson iterations solve zero-delay nonlinear global feedback.
     std::ranges::for_each(std::views::iota(0, 4), [&](int) {
-        const float t0 = std::tanh(u0 / kStageSatScale);
+        if (converged)
+            return;
+        const float t0 = fastTanhf(u0 * kInvStageSatScale);
         y[0] = g * (kStageSatScale * t0 - s[0]) + s[0];
-        const float t1 = std::tanh(y[0] / kStageSatScale);
+        const float t1 = fastTanhf(y[0] * kInvStageSatScale);
         y[1] = g * (kStageSatScale * t1 - s[1]) + s[1];
-        const float t2 = std::tanh(y[1] / kThirdStageSatScale);
+        const float t2 = fastTanhf(y[1] * kInvThirdStageSatScale);
         y[2] = g * (kThirdStageSatScale * t2 - s[2]) + s[2];
-        const float t3 = std::tanh(y[2] / kStageSatScale);
+        const float t3 = fastTanhf(y[2] * kInvStageSatScale);
         y[3] = g * (kStageSatScale * t3 - s[3]) + s[3];
 
         const float fbArg = input + thermalSeed - feedbackK * y[3];
-        const float tFb = std::tanh(fbArg / kFeedbackSatScale);
+        const float tFb = fastTanhf(fbArg * kInvFeedbackSatScale);
         const float residual = u0 - kFeedbackSatScale * tFb;
         const float dy3du0 = g4 * (1.0f - t0 * t0) * (1.0f - t1 * t1) * (1.0f - t2 * t2) * (1.0f - t3 * t3);
         const float jacobian = 1.0f + feedbackK * (1.0f - tFb * tFb) * dy3du0;
-        u0 -= residual / jacobian;
+        const float delta = residual / jacobian;
+        u0 -= delta;
+        if (std::abs(delta) <= 1.0e-6f) {
+            y1 = y[1];
+            converged = true;
+        }
     });
 
-    const float t0 = std::tanh(u0 / kStageSatScale);
-    y[0] = g * (kStageSatScale * t0 - s[0]) + s[0];
-    const float t1 = std::tanh(y[0] / kStageSatScale);
-    y1 = g * (kStageSatScale * t1 - s[1]) + s[1];
-    const float t2 = std::tanh(y1 / kThirdStageSatScale);
-    y[2] = g * (kThirdStageSatScale * t2 - s[2]) + s[2];
-    const float t3 = std::tanh(y[2] / kStageSatScale);
-    y[3] = g * (kStageSatScale * t3 - s[3]) + s[3];
+    if (!converged) {
+        const float t0 = fastTanhf(u0 * kInvStageSatScale);
+        y[0] = g * (kStageSatScale * t0 - s[0]) + s[0];
+        const float t1 = fastTanhf(y[0] * kInvStageSatScale);
+        y1 = g * (kStageSatScale * t1 - s[1]) + s[1];
+        const float t2 = fastTanhf(y1 * kInvThirdStageSatScale);
+        y[2] = g * (kThirdStageSatScale * t2 - s[2]) + s[2];
+        const float t3 = fastTanhf(y[2] * kInvStageSatScale);
+        y[3] = g * (kStageSatScale * t3 - s[3]) + s[3];
+    }
 
     s[0] = 2.0f * y[0] - s[0];
     s[1] = 2.0f * y1 - s[1];
@@ -161,15 +184,20 @@ void MultiModeFilter::reset() noexcept {
 }
 
 void MultiModeFilter::update(const FilterShape& shape, double cutoffHz, double sampleRate, float fmOctaves) noexcept {
+    if (sampleRate != cachedSampleRate_) {
+        cachedSampleRate_ = sampleRate;
+        mixStep_ = static_cast<float>(1.0 / (kBypassFadeSeconds * sampleRate));
+        smoothCoeff_ = std::exp(-1.0 / (kCoeffSmoothSeconds * sampleRate));
+        smoothCoeffF_ = static_cast<float>(smoothCoeff_);
+    }
     const float targetMix = shape.enabled ? 1.0f : 0.0f;
-    const auto mixStep = static_cast<float>(1.0 / (kBypassFadeSeconds * sampleRate));
     if (activeMix_ < 0.0f) {
         activeMix_ = targetMix;
     }
     if (activeMix_ <= 0.0f && shape.enabled) {
         reset();
     }
-    activeMix_ = std::clamp(targetMix, activeMix_ - mixStep, activeMix_ + mixStep);
+    activeMix_ = std::clamp(targetMix, activeMix_ - mixStep_, activeMix_ + mixStep_);
     if (activeMix_ <= 0.0f) {
         return;
     }
@@ -209,10 +237,8 @@ void MultiModeFilter::update(const FilterShape& shape, double cutoffHz, double s
         hasSmoothed_ = true;
     }
 
-    const double smoothCoeff = std::exp(-1.0 / (kCoeffSmoothSeconds * sampleRate));
-    smoothedLogCutoff_ = targetLogCutoff + smoothCoeff * (smoothedLogCutoff_ - targetLogCutoff);
-    const auto smoothCoeffF = static_cast<float>(smoothCoeff);
-    smoothedLadderK_ = targetLadderK_ + smoothCoeffF * (smoothedLadderK_ - targetLadderK_);
+    smoothedLogCutoff_ = targetLogCutoff + smoothCoeff_ * (smoothedLogCutoff_ - targetLogCutoff);
+    smoothedLadderK_ = targetLadderK_ + smoothCoeffF_ * (smoothedLadderK_ - targetLadderK_);
 
     const double fmCutoff = std::clamp(std::exp2(smoothedLogCutoff_ + static_cast<double>(fmOctaves)),
                                        kMinCutoffHz, sampleRate * kMaxFmCutoffRatio);
@@ -221,9 +247,47 @@ void MultiModeFilter::update(const FilterShape& shape, double cutoffHz, double s
 
     std::ranges::for_each(std::views::iota(0, numStages_), [&](int stage) {
         const auto idx = static_cast<size_t>(stage);
-        smoothedKs_[idx] = targetKs_[idx] + smoothCoeffF * (smoothedKs_[idx] - targetKs_[idx]);
+        smoothedKs_[idx] = targetKs_[idx] + smoothCoeffF_ * (smoothedKs_[idx] - targetKs_[idx]);
         stageCoefficients_[idx] = makeSvfCoefficientsDamped(g, smoothedKs_[idx]);
     });
+}
+
+bool MultiModeFilter::canSyncCoefficientsFrom(const MultiModeFilter& leader) const noexcept {
+    if (!hasCached_ || !leader.hasCached_ || !hasSmoothed_ || !leader.hasSmoothed_)
+        return false;
+    if (activeMix_ != leader.activeMix_ || numStages_ != leader.numStages_)
+        return false;
+    if (cachedShape_.type != leader.cachedShape_.type || cachedShape_.slope != leader.cachedShape_.slope)
+        return false;
+    return std::abs(smoothedLogCutoff_ - leader.smoothedLogCutoff_) <= 1.0e-9
+        && std::abs(smoothedLadderK_ - leader.smoothedLadderK_) <= 1.0e-6f;
+}
+
+void MultiModeFilter::syncCoefficientsFrom(const MultiModeFilter& leader) noexcept {
+    if (activeMix_ <= 0.0f && leader.activeMix_ > 0.0f)
+        reset();
+    if (leader.numStages_ > numStages_) {
+        std::ranges::for_each(stages_, [&](auto& channelStages) {
+            std::fill(channelStages.begin() + numStages_, channelStages.end(), SvfState{});
+        });
+    }
+    activeMix_ = leader.activeMix_;
+    stageMix_ = leader.stageMix_;
+    numStages_ = leader.numStages_;
+    ladderG_ = leader.ladderG_;
+    smoothedLadderK_ = leader.smoothedLadderK_;
+    targetLadderK_ = leader.targetLadderK_;
+    smoothedLogCutoff_ = leader.smoothedLogCutoff_;
+    hasSmoothed_ = leader.hasSmoothed_;
+    targetKs_ = leader.targetKs_;
+    smoothedKs_ = leader.smoothedKs_;
+    stageCoefficients_ = leader.stageCoefficients_;
+    hasCached_ = leader.hasCached_;
+    cachedShape_ = leader.cachedShape_;
+    cachedSampleRate_ = leader.cachedSampleRate_;
+    mixStep_ = leader.mixStep_;
+    smoothCoeff_ = leader.smoothCoeff_;
+    smoothCoeffF_ = leader.smoothCoeffF_;
 }
 
 float MultiModeFilter::process(int channel, float input) noexcept {

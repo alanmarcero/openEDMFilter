@@ -146,6 +146,14 @@ void EnvelopeFollower::reset() noexcept {
 }
 
 void EnvelopeFollower::configure(float sourceHz, float attackMs, float releaseMs, double sampleRate) noexcept {
+    if (sourceHz == cachedSourceHz_ && attackMs == cachedAttackMs_
+        && releaseMs == cachedReleaseMs_ && sampleRate == cachedSampleRate_) {
+        return;
+    }
+    cachedSourceHz_ = sourceHz;
+    cachedAttackMs_ = attackMs;
+    cachedReleaseMs_ = releaseMs;
+    cachedSampleRate_ = sampleRate;
     const double safeSource = std::clamp(static_cast<double>(sourceHz), 10.0, sampleRate * 0.45);
     const float g = static_cast<float>(std::tan(std::numbers::pi * safeSource / sampleRate));
     detectorCoefficients_ = makeSvfCoefficients(g, kDetectorQ);

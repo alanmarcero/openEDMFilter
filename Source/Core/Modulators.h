@@ -124,6 +124,10 @@ private:
     float attackCoefficient_ = 0.0f;
     float releaseCoefficient_ = 0.0f;
     float level_ = 0.0f;
+    float cachedSourceHz_ = -1.0f;
+    float cachedAttackMs_ = -1.0f;
+    float cachedReleaseMs_ = -1.0f;
+    double cachedSampleRate_ = -1.0;
 };
 
 } // namespace openedm::core
