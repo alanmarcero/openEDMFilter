@@ -26,7 +26,7 @@ env:
 jobs:
   macos:
     # macos-14 was retired on 2026-11-02. macos-15 is arm64 and still builds the universal binary.
-    runs-on: macos-15
+    runs-on: macos-15-intel
     permissions:
       contents: write
     steps:
@@ -90,7 +90,7 @@ jobs:
           ref: ${{ inputs.release_tag || github.ref }}
 
       - name: Configure
-        run: cmake -B build -A x64 -T ClangCL
+        run: cmake -B build -A x64
 
       - name: Build
         run: cmake --build build --config Release --parallel 3
